@@ -82,7 +82,8 @@ def create_slot(d):
     out = d.getVar("KLEX_SLOT_DIR")
     deploy = d.getVar("DEPLOY_DIR_IMAGE")
     system = out + "/system.img"
-    shutil.copyfile(d.expand("${IMGDEPLOYDIR}/${IMAGE_NAME}.ext4"), system)
+    # Not IMAGE_NAME: its time stamp is newer if only this task runs again
+    shutil.copyfile(d.expand("${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.ext4"), system)
     salt = hashlib.sha256(d.expand("${KLEX_PRODUCT_ID} ${KLEX_PRODUCT_VERSION} ${MACHINE}").encode()).digest()
     blocks, root = klex.verity.append_tree(system, salt)
 
