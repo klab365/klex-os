@@ -1,9 +1,11 @@
 """Tests of the klex command without builds and without real devices."""
+import base64
 import datetime
 import hashlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -206,6 +208,39 @@ class KeysTest(unittest.TestCase):
                     self.keys.create()
                 os.remove(self.keys.path(name))
         self.keys.run.assert_not_called()
+
+    PEM = "-----BEGIN PRIVATE KEY-----\nabc\ndef\n-----END PRIVATE KEY-----\n"
+
+    def from_env(self, **env):
+        with mock.patch.dict(os.environ, {"KLEX_KEYS_DIR": os.path.join(self.tmp.name, "private"), **env}):
+            project = Project(self.tmp.name)
+            for name in env:
+                # Other programs must not get them
+                self.assertNotIn(name, os.environ)
+                self.assertNotIn(name, project.env)
+        return keys.Keys(project, "kas.yml", "acme")
+
+    def test_key_formats(self):
+        for value in (self.PEM, self.PEM.strip(), self.PEM.replace("\n", "\\n"), base64.b64encode(self.PEM.encode()).decode()):
+            self.assertEqual(self.PEM, keys.pem("X", value))
+        for value in ("secret", "", self.PEM.replace("PRIVATE", "PUBLIC"), "-----BEGIN PRIVATE KEY-----"):
+            with self.assertRaisesRegex(ui.Abort, "X does not contain") as e:
+                keys.pem("X", value)
+            self.assertNotIn("secret", str(e.exception))
+
+    def test_keys_from_environment(self):
+        k = self.from_env(KLEX_BOOT_PRIVATE_KEY=self.PEM)
+        self.addCleanup(shutil.rmtree, k.temporary)
+        path = k.path("boot.pem")
+        self.assertEqual(0o600, os.stat(path).st_mode & 0o777)
+        self.assertEqual(0o700, os.stat(k.temporary).st_mode & 0o777)
+        with open(path) as f:
+            self.assertEqual(self.PEM, f.read())
+        self.assertEqual([], k.missing(["boot.pem"]))
+        self.assertEqual(["update-signer.key"], k.missing(["update-signer.key"]))
+        for action in (k.create, k.renew):
+            with self.assertRaisesRegex(ui.Abort, "Unset them"):
+                action()
 
     def test_failed_creation_leaves_nothing(self):
         def fail(script, **env):

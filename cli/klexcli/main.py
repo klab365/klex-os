@@ -1,4 +1,5 @@
 import argparse
+import signal
 import subprocess
 import sys
 
@@ -35,6 +36,8 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     # Everything after "kas" belongs to kas-container, also options
     args = argparse.Namespace(command="kas", args=argv[1:]) if argv[:1] == ["kas"] else p.parse_args(argv)
+    # Cleans up (temporary keys) also if CI cancels the job
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         project = Project()
         if not args.command:
@@ -54,7 +57,8 @@ def main(argv=None):
         elif args.command == "kas":
             project.setup()
             command, env = project.kas_command(args.args)
-            return subprocess.run(command, env=env, cwd=project.root).returncode
+            with project.stop_on_abort():
+                return subprocess.run(command, env=env, cwd=project.root).returncode
     except Abort as e:
         print("klex: %s" % e, file=sys.stderr)
         return 1

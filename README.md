@@ -97,6 +97,25 @@ replaces keys and refuses private keys that do not fit to the committed public o
 Devices check the certificate of the signer when they install an update. It is valid for
 two years, klex warns 90 days before. Older releases have to be signed again after that.
 
+### Keys in CI
+
+In CI, the private keys come from secret variables instead of files:
+
+| Variable                 | Content                    | Needed for                   |
+| ------------------------ | -------------------------- | ---------------------------- |
+| `KLEX_BOOT_PRIVATE_KEY`  | `boot.pem`                 | every prod build             |
+| `KLEX_UPDATE_PRIVATE_KEY`| `update-signer.key`        | `klex release`               |
+
+The value is the PEM text, base64 of it for systems that only allow one line
+(`base64 < boot.pem`), or a 1Password reference `op://...`. The public keys come from git, so
+klex notices wrong ones. The private keys are only written to a temporary directory (on Linux
+in memory), are not passed to other programs and are deleted at the end. `update-ca.key` does
+not belong into CI, renew the certificate on your computer.
+
+```bash
+./klex release kas.yml    # with KLEX_PUB_KEY and both variables set
+```
+
 ### Releases
 
 `klex release` refuses dev builds and versions that were already released, and asks if there
@@ -199,6 +218,7 @@ From the environment or `.env`, never in the kas file:
 | --------------- | ----------------------------------------------------------------------------------- |
 | `KLEX_PUB_KEY`  | required, public SSH key for root. Several separated by `;`, or a 1Password reference `op://...` |
 | `KLEX_KEYS_DIR` | directory of the private keys, default `~/.klex/keys`                                |
+| `KLEX_BOOT_PRIVATE_KEY`, `KLEX_UPDATE_PRIVATE_KEY` | private keys for CI, see [Keys in CI](#keys-in-ci)  |
 
 `KLEX_BOOT_KEY` and `KLEX_UPDATE_CERT` are set by klex.
 

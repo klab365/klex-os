@@ -73,6 +73,8 @@ Base and boards
 Security
 - Never print, commit or replace private keys. Only `cli/klexcli/keys.py` creates them. The
   only committed key is `files/keys/dev-boot-INSECURE.pem`, prod builds refuse it.
+- Private keys from the environment are removed from it at once (`Project.secrets`). Never pass
+  them as argument, log them or write them outside of `Keys.temporary`.
 - No answer is never a success: an update is only confirmed if systemd answers.
 - A change that weakens prod needs a reason and a line in the limits of the README.
 - Software on the device outside of the rootfs belongs into `KLEX_SBOM_RECIPES`, bundled

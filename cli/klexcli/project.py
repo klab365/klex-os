@@ -1,4 +1,5 @@
 """The project klex runs in: its kas files, settings and volumes."""
+import contextlib
 import glob
 import json
 import os
@@ -26,16 +27,26 @@ def read_env(path):
     return values
 
 
+# Private keys, for CI. See keys.py
+SECRETS = ("KLEX_BOOT_PRIVATE_KEY", "KLEX_UPDATE_PRIVATE_KEY")
+
+
 class Project:
     def __init__(self, root=None):
         self.root = os.path.realpath(root or os.getcwd())
         self.env = {**read_env(os.path.join(self.root, ".env")), **os.environ}
+        # No program that klex starts gets the private keys
+        self.secrets = {name: self.env.pop(name) for name in SECRETS if self.env.get(name)}
+        for name in SECRETS:
+            self.env.pop(name, None)
+            os.environ.pop(name, None)
         name = re.sub(r"[^a-zA-Z0-9_.-]", "-", os.path.basename(self.root))
         # The caches are shared by all products, the work volume is per project
         self.downloads = self.env.get("KLEX_VOL_DOWNLOADS", "klex-os-downloads")
         self.sstate = self.env.get("KLEX_VOL_SSTATE", "klex-os-sstate")
         self.work = self.env.get("KLEX_VOL_WORK", name + "-work")
         self.image = self.env.get("KAS_CONTAINER_IMAGE", KAS_IMAGE)
+        self.container = "klex-%d" % os.getpid()
         self.images_dir = os.path.join(self.root, "build", "images")
 
     # --- container ------------------------------------------------------------
@@ -61,26 +72,40 @@ class Project:
                     subprocess.run(["podman", "volume", "rm", volume], stdout=subprocess.DEVNULL)
                     raise Abort("Cannot prepare the volume %s" % volume)
 
+    @staticmethod
+    def resolve(name, value):
+        """The value itself or what a 1Password reference (op://...) points to."""
+        if not value.startswith("op://"):
+            return value
+        if not shutil.which("op"):
+            raise Abort('%s is a 1Password reference, but the CLI "op" is missing (brew install 1password-cli)' % name)
+        r = subprocess.run(["op", "read", value], stdout=subprocess.PIPE, text=True)
+        if r.returncode:
+            raise Abort("1Password could not read %s" % name)
+        return r.stdout.strip()
+
     def pub_key(self):
-        key = self.env.get("KLEX_PUB_KEY", "")
-        if key.startswith("op://"):
-            if not shutil.which("op"):
-                raise Abort('KLEX_PUB_KEY is a 1Password reference, but the CLI "op" is missing (brew install 1password-cli)')
-            r = subprocess.run(["op", "read", key], stdout=subprocess.PIPE, text=True)
-            if r.returncode:
-                raise Abort("1Password could not read %s" % key)
-            key = r.stdout.strip()
-        return key
+        return self.resolve("KLEX_PUB_KEY", self.env.get("KLEX_PUB_KEY", ""))
 
     def kas_command(self, args, extra=()):
         """kas-container only takes host directories for the caches, the volumes replace them.
         It appends the runtime args last, so -e KAS_WORK_DIR overrides its default."""
         env = {k: v for k, v in self.env.items() if k not in ("DL_DIR", "SSTATE_DIR", "KAS_WORK_DIR", "KAS_BUILD_DIR")}
         env.update(KLEX_PUB_KEY=self.pub_key(), KAS_CONTAINER_ENGINE="podman", KAS_CONTAINER_IMAGE=self.image)
-        runtime = ["--pids-limit", "-1", "-e", "KLEX_PUB_KEY", "-e", "KAS_WORK_DIR=/yocto",
+        runtime = ["--name", self.container, "--pids-limit", "-1", "-e", "KLEX_PUB_KEY", "-e", "KAS_WORK_DIR=/yocto",
                    "-e", "DL_DIR=/cache/downloads", "-e", "SSTATE_DIR=/cache/sstate",
                    "-v", self.work + ":/yocto", "-v", self.downloads + ":/cache/downloads", "-v", self.sstate + ":/cache/sstate", *extra]
         return ["kas-container", "--runtime-args", " ".join(runtime), *args], env
+
+    @contextlib.contextmanager
+    def stop_on_abort(self):
+        """The container would continue to run if klex is cancelled."""
+        try:
+            yield
+        except BaseException:
+            subprocess.run(["podman", "stop", "--ignore", "-t", "10", self.container],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            raise
 
     def in_work(self, command, **kwargs):
         """Runs a command with the work volume at /yocto, read-only."""

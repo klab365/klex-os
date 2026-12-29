@@ -17,6 +17,11 @@ def _strip(line):
 
 
 def run_kas(project, config, verbose, extra=()):
+    with project.stop_on_abort():
+        _run_kas(project, config, verbose, extra)
+
+
+def _run_kas(project, config, verbose, extra):
     command, env = project.kas_command(["build", config], extra)
     if verbose or not sys.stdout.isatty():
         if subprocess.run(command, env=env, cwd=project.root).returncode:
@@ -98,7 +103,8 @@ def build(project, config, verbose=False):
     extra = ()
     if info["build_type"] == "prod" and not info["custom_keys"]:
         keys = Keys(project, config, info["product_id"], info["product_name"])
-        keys.ensure()
+        # Signing the update is done by klex release
+        keys.ensure(needed=("boot.pem",))
         extra = keys.build_args()
     run_kas(project, config, verbose, extra)
     images = export(project, info)
