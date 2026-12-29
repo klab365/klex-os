@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds the example product twice as prod build, starts it in QEMU and tests
-# update, confirmation and fallback. Call it with: mise run test:qemu
+# update, confirmation, fallback and attacks on the verified boot. Call it with: mise run test:qemu
 # All files including the generated test keys are in build/qemu.
 set -euo pipefail
+# With pipefail, never use "| grep -q": it closes the pipe early, which counts as error
 cd "$(dirname "$0")/.."
 Q=build/qemu
 PORT=${KLEX_QEMU_SSH_PORT:-2222}
@@ -34,7 +35,9 @@ install() { dev "cat > /data/update.rugixb" < "$Q/$1"; dev "rugix-ctrl update in
 qemu_pid=
 stop_qemu() { if [ -n "$qemu_pid" ]; then kill "$qemu_pid" 2>/dev/null || true; wait "$qemu_pid" 2>/dev/null || true; qemu_pid=; fi; }
 start_qemu() {
-  KLEX_QEMU_SSH_PORT=$PORT tests/qemu-vm.sh "$Q" -serial "file:$Q/serial.log" >"$Q/qemu.log" 2>&1 &
+  # Console as socket to type into, the log collects all output
+  KLEX_QEMU_SSH_PORT=$PORT tests/qemu-vm.sh "$Q" -serial chardev:console \
+    -chardev "socket,id=console,path=$Q/console,server=on,wait=off,logfile=$Q/serial.log,logappend=on" >"$Q/qemu.log" 2>&1 &
   qemu_pid=$!
 }
 trap stop_qemu EXIT
@@ -52,6 +55,9 @@ for ca in platform other; do
 done
 [ -f "$Q/ssh" ] || ssh-keygen -q -t ed25519 -N '' -C klex-test -f "$Q/ssh"
 
+[ -f "$Q/boot.pem" ] || openssl genrsa -out "$Q/boot.pem" 2048 2>/dev/null
+[ -f "$Q/boot-other.pem" ] || openssl genrsa -out "$Q/boot-other.pem" 2048 2>/dev/null
+
 for v in 0.1.0 0.2.0; do
   step "Prod build $v"
   cat > "$Q/test-$v.yml" <<YML
@@ -59,34 +65,75 @@ header:
   version: 14
   includes:
     - examples/qemuarm/kas.yml
+repos:
+  klex-os:
+    layers:
+      tests/layers/meta-klex-test:
 local_conf_header:
   zz-test: |
     KLEX_PRODUCT_VERSION:forcevariable = "$v"
     KLEX_UPDATE_CERT = "/repo/$Q/platform-ca.crt"
+    KLEX_BOOT_KEY = "/repo/$Q/boot.pem"
     KLEX_PUB_KEY:forcevariable = "$(cat "$Q/ssh.pub")"
+    IMAGE_INSTALL:append = " klex-test-fault"
 YML
   if ! mise run kas build "$Q/test-$v.yml" >"$Q/build-$v.log" 2>&1; then
     grep -E 'ERROR|FAIL' "$Q/build-$v.log" | cut -c1-300 | tail; exit 1
   fi
+  volume cat "$DEPLOY/example-image-prod-qemuarm64.rootfs.rugixb" > "$Q/$v.rugixb"
   if [ "$v" = 0.1.0 ]; then
     volume cat "$DEPLOY/example-image-prod-qemuarm64.rootfs.wic" > "$Q/disk.img"
     volume cat "$DEPLOY/u-boot.bin" > "$Q/flash0.img"
-  else
-    volume cat "$DEPLOY/example-image-prod-qemuarm64.rootfs.rugixb" > "$Q/unsigned.rugixb"
   fi
 done
-rm -f "$Q/platform.rugixb" "$Q/other.rugixb"
+rm -f "$Q"/*-signed.rugixb "$Q/other.rugixb"
 volume sh -euc 'b=$(find /v/build/tmp/work/*/rugix-bundler-native /v/build/tmp/sysroots-components -name rugix-bundler -type f | head -n 1)
-  for k in platform other; do "$b" signatures sign /q/unsigned.rugixb "/q/$k.crt" "/q/$k.key" "/q/$k.rugixb"; done'
+  for v in 0.1.0 0.2.0; do "$b" signatures sign /q/$v.rugixb /q/platform.crt /q/platform.key /q/$v-signed.rugixb; done
+  "$b" signatures sign /q/0.2.0.rugixb /q/other.crt /q/other.key /q/other.rugixb'
+# The tools of the build need their original path
+podman run --rm --user root -v "$KLEX_VOL_WORK:/yocto:ro" -v "$PWD:/repo" --entrypoint bash "$KAS_CONTAINER_IMAGE" -euc '
+  work=$(ls -d /yocto/build/tmp/work/*/example-image/1.0)
+  export PATH="$work/recipe-sysroot-native/usr/bin:$work/recipe-sysroot-native/usr/sbin:$PATH"
+  python3 -B /repo/tests/make_boot_images.py "$work/klex-slot" /repo/'"$Q"'/boot.pem /repo/'"$Q"'/boot-other.pem /repo/'"$Q"
 rm -f "$Q/flash1.img"
 truncate -s 6G "$Q/disk.img"; truncate -s 64M "$Q/flash0.img" "$Q/flash1.img"
 
-step "First start"
-start_qemu; wait_reboot none
+step "First start, somebody types on the serial console"
+: > "$Q/serial.log"
+start_qemu
+python3 - "$Q/console" <<'PY'
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX)
+for _ in range(50):
+    try:
+        s.connect(sys.argv[1]); break
+    except OSError:
+        time.sleep(0.05)
+s.setblocking(False)
+end = time.time() + 6
+while time.time() < end:
+    try:
+        s.send(b" \x03\r"); s.recv(65536)
+    except OSError:
+        pass
+    time.sleep(0.02)
+PY
+wait_reboot none
+check "U-Boot cannot be interrupted" 0 "$(grep -ac '^=> ' "$Q/serial.log" || true)"
+check "boot image was verified" ok "$(grep -aq 'sha256,rsa2048:klex-boot+ OK' "$Q/serial.log" && echo ok)"
 check "version" 0.1.0 "$(version)"
 check "active and confirmed slot" aa "$(groups)"
 check "rootfs is read-only" ro "$(dev 'grep " / " /proc/mounts | cut -d" " -f4 | cut -d, -f1')"
-check "/data is writable" ok "$(dev 'echo x > /data/test && echo ok')"
+check "rootfs is verified by dm-verity" /dev/dm-0 "$(dev 'grep " / " /proc/mounts | cut -d" " -f1')"
+check "no programs from /data" denied "$(dev 'cp /bin/busybox /data/x; /data/x true 2>/dev/null || echo denied; rm -f /data/x')"
+check "no raw memory access" absent "$(dev '[ -e /dev/mem ] || echo absent')"
+check "kernel lockdown" ok "$(dev 'dmesg | grep -qi "Kernel is locked down" && echo ok')"
+check "open ports" "22" "$(dev "awk 'FNR > 1 { split(\$2, a, \":\"); if (a[1] ~ /^0+\$/ && (\$4 == \"0A\" || FILENAME ~ /udp/)) print a[2] }' /proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6" | sort -u | while read -r p; do echo $((16#$p)); done)"
+dev 'nohup nc -l -p 8080 > /data/fw 2>/dev/null </dev/null &' ; sleep 1
+(echo hello | nc -w 3 127.0.0.1 $((PORT + 1)) >/dev/null 2>&1 || true); sleep 1
+check "firewall blocks other ports" 0 "$(dev 'wc -c < /data/fw')"
+dev 'killall nc; rm -f /data/fw' || true
+check "/data is writable" ok "$(dev 'echo x > /data/kept && echo ok')"
 check "watchdog is active" 30s "$(dev 'systemctl show -p RuntimeWatchdogUSec --value')"
 check "no root password" '*' "$(dev 'grep ^root: /etc/shadow | cut -d: -f2')"
 check "no login without a key" denied "$(ssh -q -p "$PORT" -o PubkeyAuthentication=no -o BatchMode=yes -o StrictHostKeyChecking=no \
@@ -98,47 +145,67 @@ id1=$(identity)
 echo "$id1" | cut -c1-60
 
 step "Rejected updates"
-for k in unsigned other; do
-  if install $k.rugixb yes; then r=installed; else r=rejected; fi
-  check "bundle: $k" rejected "$r"
-done
+reject() { # title file
+  if install "$2" yes; then r=installed; else r=rejected; fi
+  check "$1" rejected "$r"
+}
+reject "bundle without signature" 0.2.0.rugixb
+reject "bundle signed with another key" other.rugixb
 
 step "Restart without confirmation"
-b=$(boot_id); install platform.rugixb yes || true; wait_reboot "$b"
+b=$(boot_id); install 0.2.0-signed.rugixb yes || true; wait_reboot "$b"
 check "new version runs" 0.2.0 "$(version)"
 check "not confirmed yet" ba "$(groups)"
 b=$(boot_id); dev 'systemctl --no-block stop klex-boot-confirm; systemctl reboot' || true; wait_reboot "$b"
 check "back to the old version" 0.1.0 "$(version)"
 
 step "Healthy update"
-b=$(boot_id); install platform.rugixb yes || true; wait_reboot "$b"; sleep 45
+b=$(boot_id); install 0.2.0-signed.rugixb yes || true; wait_reboot "$b"; sleep 45
 check "confirmed automatically" bb "$(groups)"
 check "same identity after the update" "$id1" "$(identity)"
-check "data is kept" x "$(dev cat /data/test)"
+check "data is kept" x "$(dev cat /data/kept)"
+
+step "Older version"
+reject "signed bundle with an older version" 0.1.0-signed.rugixb
+check "reason" ok "$(grep -q 'is older than' "$Q/install.log" && echo ok)"
+check "slots are unchanged" bb "$(groups)"
 
 # From here on, B is confirmed and A is broken in different ways
-break_a() { # title command (slot A is mounted at /run/a)
+break_a() { # title, command after the update was written to A, expected on the console
   step "$1"
-  install platform.rugixb no
-  dev "mkdir -p /run/a && mount /dev/vda2 /run/a && cd /run/a && { $2; }; cd /; umount /run/a && fw_setenv rugix_boot_spare 1"
+  install 0.2.0-signed.rugixb no
+  dev "$2; fw_setenv rugix_boot_spare 1"
   local size b; size=$(wc -c < "$Q/serial.log"); b=$(boot_id)
   dev 'sync; systemctl reboot' || true
   for _ in $(seq 100); do
     if [ "$(tail -c "+$size" "$Q/serial.log" | grep -ac 'klex-os: booting')" -ge 2 ]; then break; fi; sleep 2
   done
   wait_reboot "$b"
-  check "slot A was tried first" 2 "$(tail -c "+$size" "$Q/serial.log" | sed -n 's/.*klex-os: booting partition \(.\).*/\1/p' | head -n 1)"
+  check "slot A was tried first" 2 "$(tail -c "+$size" "$Q/serial.log" | sed -n 's/.*klex-os: booting slot \(.\).*/\1/p' | head -n 1)"
+  check "for the right reason" ok "$(tail -c "+$size" "$Q/serial.log" | sed '1,/booting slot 2/d;/booting slot 3/,$d' | grep -ac "$3" >/dev/null && echo ok)"
   check "back in the confirmed slot" bb "$(groups)"
+  dev 'rm -rf /data/test'
 }
-unit() { echo "printf '[Service]\nExecStart=$1\n' > etc/systemd/system/broken.service; mkdir -p etc/systemd/system/multi-user.target.wants; ln -s ../broken.service etc/systemd/system/multi-user.target.wants/"; }
-break_a "Broken kernel" 'dd if=/dev/zero of=boot/Image bs=1M count=4 2>/dev/null'
-# An arm64 image with a valid header and one instruction: jump to itself
-break_a "Kernel freezes at once" "{ printf '\\000\\000\\000\\024'; dd if=/dev/zero bs=1 count=12; printf '\\000\\020\\000\\000'; dd if=/dev/zero bs=1 count=36; printf 'ARM\\144'; dd if=/dev/zero bs=1 count=4036; } 2>/dev/null > boot/Image.new && mv boot/Image.new \$(readlink -f boot/Image)"
-break_a "Missing init" 'rm usr/lib/systemd/systemd'
-break_a "Crashing service" "$(unit /bin/false)"
-check "reason is in the log" ok "$(dev 'journalctl --no-pager -u klex-boot-confirm' | grep -q 'not healthy.*failed units: broken.service' && echo ok)"
+boot_image() { # title, image, expected on the console
+  gzip -c "$Q/$2.img" > "$Q/boot.gz"
+  dev 'cat > /data/boot.gz' < "$Q/boot.gz"
+  break_a "$1" 'gunzip -c /data/boot.gz > /dev/vda2; rm /data/boot.gz' "$3"
+}
+boot_image "Kernel signed with another key" wrong-key "Failed to verify required signature"
+boot_image "Kernel without signature" unsigned "Failed to verify required signature"
+boot_image "Signed kernel that freezes at once" frozen "^Starting kernel"
+# Without dm-verity, a changed volume name would not disturb anybody
+break_a "Changed system" 'printf changed | dd of=/dev/vda3 bs=1 seek=1144 2>/dev/null' 'verity: .* is corrupted'
+break_a "Crashing service" 'mkdir -p /data/test; echo crash > /data/test/fault' 'klex-boot-confirm\|reboot: Restarting system'
+check "reason is in the log" ok "$(dev 'journalctl --no-pager -u klex-boot-confirm' | grep -c 'not healthy.*failed units: klex-test-fault.service' >/dev/null && echo ok)"
 # systemd freezes after a crash, only the watchdog helps then
-break_a "Frozen system" "$(unit "/bin/sh -c \"sleep 5; kill -SEGV 1\"")"
+break_a "Frozen system" 'mkdir -p /data/test; echo freeze > /data/test/fault' '^Starting kernel'
+check "systemd was really frozen" ok "$(dev 'journalctl --no-pager' | grep -c 'Freezing execution' >/dev/null && echo ok)"
+
+step "Changed boot command in the U-Boot environment"
+b=$(boot_id); dev 'fw_setenv bootcmd "echo hacked"; fw_setenv bootdelay 10; fw_setenv preboot "echo hacked"; sync; systemctl reboot' || true
+wait_reboot "$b"
+check "is ignored" "bb 0" "$(groups) $(grep -ac '^hacked' "$Q/serial.log" || true)"
 
 step "Damaged U-Boot environment"
 for copy in 0 1; do
@@ -151,11 +218,11 @@ for copy in 0 1; do
 done
 
 step "Power loss during an update"
-dev "cat > /data/update.rugixb" < "$Q/platform.rugixb"
+dev "cat > /data/update.rugixb" < "$Q/0.2.0-signed.rugixb"
 dev 'rugix-ctrl update install /data/update.rugixb' >/dev/null 2>&1 &
 sleep 0.7; kill -9 "$qemu_pid"; wait "$qemu_pid" 2>/dev/null || true; start_qemu; wait_reboot none
 check "confirmed slot still runs" bb "$(groups)"
-check "data is kept" x "$(dev cat /data/test)"
+check "data is kept" x "$(dev cat /data/kept)"
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails checks FAILED"; exit 1; fi

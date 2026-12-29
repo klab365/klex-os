@@ -6,9 +6,9 @@ KEY_NAME = "klex-boot"
 
 
 def run(*cmd, cwd=None):
-    import bb
     r = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if r.returncode:
+        import bb
         bb.fatal("%s failed:\n%s" % (" ".join(cmd), r.stdout.decode(errors="replace")))
     return r.stdout.decode(errors="replace")
 

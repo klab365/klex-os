@@ -1,5 +1,5 @@
 # QEMU arm64, the reference board of klex-os. Copy this file for a new board.
-# The base creates the boot script, partitions, Rugix and U-Boot env config from
+# The base creates the boot command, partitions, Rugix and U-Boot env config from
 # these values and checks them during the build.
 header:
   version: 14

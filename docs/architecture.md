@@ -72,26 +72,28 @@ flowchart LR
 ```mermaid
 flowchart TB
   uenv[("U-Boot-Umgebung<br/>gültiger Slot,<br/>2 Kopien")]
-  uboot["U-Boot<br/>startet den Watchdog,<br/>sofern möglich"]
+  uboot["U-Boot mit öffentlichem Schlüssel<br/>wählt den Slot,<br/>startet den Watchdog"]
   uenv <--> uboot
 
   subgraph disk["Disk"]
-    boot["Partition boot<br/>Boot-Skript:<br/>wählt den Slot"]
-    a["Slot A<br/>Kernel und System<br/>nur lesbar"]
-    b["Slot B<br/>Kernel und System<br/>nur lesbar"]
+    ba["Boot A, signiert<br/>Kernel und Prüfsumme<br/>von System A"]
+    bb["Boot B, signiert<br/>Kernel und Prüfsumme<br/>von System B"]
+    a["System A<br/>dm-verity, nur lesbar"]
+    b["System B<br/>dm-verity, nur lesbar"]
     data[("Partition data<br/>/data, Logs, machine-id,<br/>SSH-Host-Key")]
-    boot -- oder --> b
-    boot -- entweder --> a
+    bb -- prüft --> b
+    ba -- prüft --> a
     b --> data
     a --> data
   end
-  uboot --> boot
+  uboot -- "Slot B, prüft Signatur" --> bb
+  uboot -- "Slot A, prüft Signatur" --> ba
 
   classDef k fill:#dcfce7,stroke:#16a34a,color:#0f172a
   classDef hw fill:#ffedd5,stroke:#ea580c,color:#0f172a
   classDef d fill:#fef9c3,stroke:#ca8a04,color:#0f172a
   classDef frame fill:#ffffff,stroke:#94a3b8,color:#0f172a
-  class a,b,boot k
+  class a,b,ba,bb k
   class uboot,uenv hw
   class data d
   class disk frame
@@ -113,11 +115,11 @@ stateDiagram-v2
 
   [*] --> A
   A --> V: Update empfangen
-  V --> A: Signatur ungültig
+  V --> A: Signatur ungültig oder alte Version
   V --> W: Signatur gültig
   W --> A: Stromausfall
   W --> T: Neustart
-  T --> A: Kernel defekt oder eingefroren
+  T --> A: Kernel oder System verändert, defekt oder eingefroren
   T --> H: System startet
   H --> A: Dienst abgestürzt oder keine Antwort
   H --> B: gesund
@@ -137,20 +139,23 @@ stateDiagram-v2
 | Update-Zertifikat | optional | Pflicht |
 | Watchdog | optional | Pflicht |
 | Zweite Kopie der U-Boot-Umgebung | Warnung | Pflicht |
+| Schlüssel für den Kernel | öffentlicher Testschlüssel | eigener, Pflicht |
+| U-Boot-Konsole | offen | gesperrt |
+| Ältere Versionen installieren | erlaubt | abgelehnt |
 | Start des Watchdogs in U-Boot | Warnung | Warnung |
 
 ## Stand und Ausblick
 
 ```mermaid
 flowchart LR
-  s1["Basis, Updates,<br/>Rückfall, Prüfungen<br/>in QEMU getestet"] --> s2["Schutz vor<br/>alten Versionen"]
+  s1["Basis, Updates,<br/>Rückfall, Prüfungen<br/>in QEMU getestet"] --> s2["Härtung und<br/>geprüfter Start<br/>in QEMU getestet"]
   s2 --> s3["Erstes<br/>echtes Board"]
-  s3 --> s4["Secure Boot<br/>und dm-verity"]
+  s3 --> s4["Schlüssel im Chip,<br/>Daten verschlüsseln"]
   s4 --> s5["Container-Apps<br/>und ADK"]
   s5 --> s6["WASM"]
 
   classDef done fill:#dcfce7,stroke:#16a34a,color:#0f172a
   classDef todo fill:#ffffff,stroke:#64748b,color:#0f172a,stroke-dasharray:5 4
-  class s1 done
-  class s2,s3,s4,s5,s6 todo
+  class s1,s2 done
+  class s3,s4,s5,s6 todo
 ```

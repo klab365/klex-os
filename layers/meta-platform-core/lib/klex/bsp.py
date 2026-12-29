@@ -161,7 +161,7 @@ def check_kernel(d):
     forbidden = []
     if d.getVar("KLEX_BUILD_TYPE") == "prod":
         hardening.append("LOCK_DOWN_KERNEL_FORCE_INTEGRITY")
-        forbidden = ["DEVMEM", "KEXEC", "PROC_KCORE", "MAGIC_SYSRQ"]
+        forbidden = ["DEVMEM", "KEXEC", "PROC_KCORE", "MAGIC_SYSRQ_SERIAL"]
         hardening.remove("STRICT_DEVMEM")
     required.update({o: "hardening" for o in hardening})
     required.update({o: "firewall" for o in ("NF_TABLES", "NF_TABLES_INET", "NF_CONNTRACK", "NFT_CT", "NFT_LIMIT")})

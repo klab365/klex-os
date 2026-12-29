@@ -1,0 +1,9 @@
+[Unit]
+Description=Test fault in an unconfirmed system
+ConditionPathExists=/data/test/fault
+
+[Service]
+ExecStart=/usr/libexec/klex-test-fault
+
+[Install]
+WantedBy=multi-user.target

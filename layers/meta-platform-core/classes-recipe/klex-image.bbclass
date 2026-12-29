@@ -57,6 +57,9 @@ filename = "version"
 [payloads.delivery]
 type = "execute"
 handler = ["/usr/libexec/klex-update-check"]
+[payloads.block-encoding]
+hash-algorithm = "sha512-256"
+chunker = "casync-64"
 TOML
     for slot in boot system; do
         cat >> "$bundle/rugix-bundle.toml" << TOML

@@ -22,11 +22,13 @@
 
 static void die(const char *fmt, ...)
 {
+	char msg[256];
+	int err = errno;
 	va_list ap;
 	va_start(ap, fmt);
-	fprintf(stderr, "klex-init: ");
-	vfprintf(stderr, fmt, ap);
-	fprintf(stderr, ": %s, resetting\n", strerror(errno));
+	vsnprintf(msg, sizeof(msg), fmt, ap);
+	// One write, so that kernel messages do not split it
+	dprintf(2, "klex-init: %s: %s, resetting\n", msg, strerror(err));
 	va_end(ap);
 	sync();
 	sleep(1);
@@ -140,8 +142,7 @@ int main(void)
 	if (chdir("/root") || mount(".", "/", NULL, MS_MOVE, NULL) || chroot(".") || chdir("/"))
 		die("cannot switch to the system");
 
-	printf("klex-init: %s verified by dm-verity\n", dev);
-	fflush(stdout);
+	dprintf(1, "klex-init: %s verified by dm-verity\n", dev);
 	// Ignores init= of the command line on purpose
 	execl(INIT, INIT, NULL);
 	die("cannot start " INIT);
