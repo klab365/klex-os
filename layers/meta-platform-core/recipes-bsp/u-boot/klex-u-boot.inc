@@ -1,3 +1,7 @@
+# U-Boot options and boot command of klex-os. Required by the U-Boot recipe of every
+# board, the build checks the result (lib/klex/bsp.py).
+KLEX_INCLUDED = "1"
+
 FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
 
 SRC_URI += "file://klex-watchdog.cfg file://klex-boot.cmd.in"

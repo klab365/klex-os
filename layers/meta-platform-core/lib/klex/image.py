@@ -127,11 +127,16 @@ def check(d):
     fit = run("mtype", "-i", boot, "::/fitImage")
     key = d.getVar("KLEX_BOOT_KEY")
     modulus = run("openssl", "rsa", "-in", key, "-noout", "-modulus").decode().strip().split("=")[-1]
-    with open(d.expand("${DEPLOY_DIR_IMAGE}/u-boot.bin"), "rb") as f:
-        uboot = f.read()
-    result(len(modulus) > 0 and bytes.fromhex(modulus.zfill(len(modulus) + len(modulus) % 2)) in uboot,
-           "U-Boot contains the key of the boot image",
-           "public dev key" if key == d.getVar("KLEX_DEV_BOOT_KEY") else "")
+    public = bytes.fromhex(modulus.zfill(len(modulus) + len(modulus) % 2))
+    # The name of the binary depends on the board: u-boot.bin, u-boot.img, u-boot-dtb.bin ...
+    binaries = sorted({os.path.realpath(f) for f in glob.glob(d.expand("${DEPLOY_DIR_IMAGE}/u-boot*"))})
+    with_key = [f for f in binaries if public and public in open(f, "rb").read()]
+    if with_key:
+        key_info = "public dev key" if key == d.getVar("KLEX_DEV_BOOT_KEY") else os.path.basename(with_key[0])
+    else:
+        key_info = ("not found in %s. The BSP has to add KLEX_KEY_DTB to the control device tree of U-Boot, "
+                    "example: meta-bsp-qemuarm64" % (", ".join(map(os.path.basename, binaries)) or "u-boot*"))
+    result(bool(with_key), "U-Boot contains the key of the boot image", key_info)
     with open(d.expand("${KLEX_SLOT_DIR}/initramfs.cpio"), "rb") as f:
         initramfs = f.read()
     result(len(fit) > 0 and b"signature-1" in fit and initramfs in fit, "signed boot image with kernel and root hash",

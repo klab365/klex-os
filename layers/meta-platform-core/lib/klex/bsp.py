@@ -135,9 +135,20 @@ def read_config(d):
 
 def fail(d, what, errors):
     import bb
-    if errors:
-        bb.fatal("klex-os: the %s configuration of %s is not suitable:\n  - %s"
-                 % (what, d.getVar("MACHINE"), "\n  - ".join(errors)))
+    if not errors:
+        return
+    pn = d.getVar("PN")
+    include = {"kernel": "recipes-kernel/linux/klex-kernel.inc", "U-Boot": "recipes-bsp/u-boot/klex-u-boot.inc"}[what]
+    if d.getVar("KLEX_INCLUDED") == "1":
+        hint = ("The options of klex-os are included, but something overrides them or the source does not know them. "
+                "Add a .cfg file to %s in the BSP layer or remove what overrides them." % pn)
+    else:
+        hint = ("The recipe %s does not include the options of klex-os. Add this file to the BSP layer:\n"
+                "      %s/%s_%%.bbappend\n"
+                "  with this line:\n"
+                "      require %s" % (pn, include.rsplit("/", 1)[0], pn, include))
+    bb.fatal("klex-os: the %s configuration of %s is not suitable:\n  - %s\n\n  %s\n"
+             % (what, d.getVar("MACHINE"), "\n  - ".join(errors), hint))
 
 
 def check_kernel(d):

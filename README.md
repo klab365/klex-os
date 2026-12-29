@@ -163,8 +163,15 @@ A product adds more with files in `/etc/rugix/state`, see `klex.toml` of
 ## Add a board
 
 1. Copy `kas/bsp/qemuarm64.yml` to `kas/bsp/<board>.yml` and fill in the values.
-2. Add `layers/meta-bsp-<board>` for kernel or U-Boot changes, if needed.
-3. Add `examples/<board>/kas.yml` and `dev.yml` and build them.
+2. Add `layers/meta-bsp-<board>` with what depends on the hardware:
+   - a working U-Boot and kernel, usually from the layer of the vendor
+   - if their recipes are not named `u-boot` and `linux-yocto`: one `.bbappend` each
+     with `require recipes-bsp/u-boot/klex-u-boot.inc` and
+     `require recipes-kernel/linux/klex-kernel.inc`
+   - the public key (`KLEX_KEY_DTB`) in the control device tree of U-Boot
+   - drivers for disk and watchdog, two copies of the U-Boot environment
+3. Add `examples/<board>/kas.yml` and `dev.yml` and build them. The build stops at
+   everything that is missing and says how to fix it.
 
 The base generates the boot command, partition layout, U-Boot environment config,
 Rugix config and login console from these values. The build checks:
@@ -183,8 +190,5 @@ that freezes before systemd starts then stays frozen.
 
 The result is printed as a board report. The build cannot prove how the hardware
 behaves, so test update, rollback, a broken kernel and power loss on the device.
-
-U-Boot needs the public key in its control device tree. QEMU compiles it in, see
-`meta-bsp-qemuarm64`. The image check fails if the key is missing.
 
 Limits: only U-Boot as boot flow and a GPT disk. A SoC that loads its bootloader from this disk needs its own `WKS_FILE`.
