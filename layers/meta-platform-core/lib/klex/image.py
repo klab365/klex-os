@@ -106,6 +106,42 @@ def create_slot(d):
     klex.fit.run("mcopy", "-i", out + "/boot.img", out + "/fitImage", "::/")
 
 
+def write_info(d):
+    """<image>.klex.json: tells the klex command which files belong to the image."""
+    import datetime
+    import hashlib
+    import json
+    import shutil
+    out = d.getVar("IMGDEPLOYDIR")
+    link = d.getVar("IMAGE_LINK_NAME")
+    wic = os.path.realpath("%s/%s.wic" % (out, link))
+    h = hashlib.sha256()
+    with open(wic, "rb") as f:
+        for block in iter(lambda: f.read(MIB), b""):
+            h.update(block)
+    files = {"image.wic": link + ".wic", "update.unsigned.rugixb": link + ".rugixb",
+             "update.unsigned.rugixb.hash": link + ".rugixb.hash", "board-report.txt": link + ".board-report.txt",
+             "sbom.cdx.json": link + ".cyclonedx.bom.json", "vex.cdx.json": link + ".cyclonedx.vex.json", "rugix-bundler": link + ".rugix-bundler"}
+    # klex release signs with it. It is a static program and runs in the kas container.
+    shutil.copyfile(d.expand("${STAGING_BINDIR_NATIVE}/rugix-bundler"), "%s/%s.rugix-bundler" % (out, link))
+    if d.getVar("KLEX_BSP_PROVISION"):
+        files["provision.py"] = link + ".provision.py"
+        shutil.copyfile(d.getVar("KLEX_BSP_PROVISION"), "%s/%s.provision.py" % (out, link))
+        files.update({f: f for f in d.getVar("KLEX_BSP_PROVISION_FILES").split()})
+    info = {
+        "product_id": d.getVar("KLEX_PRODUCT_ID"), "product_name": d.getVar("KLEX_PRODUCT_NAME"),
+        "version": d.getVar("KLEX_PRODUCT_VERSION"), "build_type": d.getVar("KLEX_BUILD_TYPE"),
+        "machine": d.getVar("MACHINE"), "klex_os_commit": d.getVar("KLEX_OS_COMMIT"), "sha256": h.hexdigest(),
+        "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "files": files,
+    }
+    with open(d.expand("%s/${IMAGE_NAME}.klex.json" % out), "w") as f:
+        json.dump(info, f)
+    path = "%s/%s.klex.json" % (out, link)
+    if os.path.lexists(path):
+        os.remove(path)
+    os.symlink(d.expand("${IMAGE_NAME}.klex.json"), path)
+
+
 def check(d):
     import bb
     results = []  # (state, title, detail)
@@ -150,6 +186,19 @@ def check(d):
                  "/etc/klex/firewall.nft", "/usr/lib/sysctl.d/90-klex.conf", "/etc/rugix/system.toml", "/etc/rugix/bootstrapping.toml", "/etc/rugix/state/klex.toml"):
         result(slot.resolve(name) is not None, "%s in the system" % name)
 
+    # SBOM: the parts outside of the rootfs are easily forgotten
+    import json
+    components = []
+    # The directory contains the file and a link to it
+    for path in {os.path.realpath(p) for p in glob.glob(d.expand("${CYCLONEDX_TMP_EXPORT_DIR}/*.bom.json"))}:
+        with open(path) as f:
+            components += json.load(f).get("components", [])
+    purls = [c.get("purl") or "" for c in components]
+    recipes = [d.getVar("PREFERRED_PROVIDER_" + r) or r for r in d.getVar("KLEX_SBOM_RECIPES").split()] + ["rugix-ctrl"]
+    missing = [r for r in recipes if not any(re.match(r"pkg:yocto/([^@?]*/)?%s@" % re.escape(r), p) for p in purls)]
+    result(bool(components) and not missing, "SBOM with kernel, U-Boot and klex-init",
+           "missing: " + ", ".join(missing) if missing else "%d components" % len(components))
+
     # Sizes
     number, unit = re.fullmatch(r"(\d+)([MG])iB", d.getVar("KLEX_SYSTEM_SIZE")).groups()
     limit = int(number) * MIB * (1024 if unit == "G" else 1)
@@ -175,6 +224,15 @@ def check(d):
     result(early is not None, "watchdog started by U-Boot", early or "no, a kernel that freezes early stays frozen", warn=True)
     result(";" in d.getVar("KLEX_BSP_UBOOT_ENV"), "redundant U-Boot environment",
            "" if ";" in d.getVar("KLEX_BSP_UBOOT_ENV") else "no, power loss while saving resets it to slot A", warn=True)
+
+    provision = d.getVar("KLEX_BSP_PROVISION")
+    if provision:
+        # In an own process, the code of the board must not influence the build
+        r = subprocess.run(["python3", "-B", "-m", "klexcli.board", provision], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           env={**os.environ, "PYTHONPATH": d.expand("${KLEX_LAYERDIR}/../../cli")})
+        result(r.returncode == 0, "provision.py fulfills the contract", r.stdout.decode(errors="replace").strip())
+    else:
+        result(False, "provision.py of the board", "none, klex provision cannot load the image", warn=True)
 
     part = d.getVar("KLEX_BSP_PART")
     lines = [
@@ -208,6 +266,8 @@ def check(d):
     if os.path.lexists(link):
         os.remove(link)
     os.symlink(os.path.basename(path), link)
+
+    write_info(d)
 
     bb.plain(report)
     failed = [t for s, t, x in results if s == "FAIL"]

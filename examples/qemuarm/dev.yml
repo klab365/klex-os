@@ -1,5 +1,5 @@
 # Dev build of the example product
-#   mise run kas build examples/qemuarm/dev.yml
+#   ./klex build examples/qemuarm/dev.yml
 header:
   version: 14
   includes:

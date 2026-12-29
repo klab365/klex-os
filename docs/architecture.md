@@ -24,10 +24,10 @@ flowchart LR
     product -- bindet ein --> klex
   end
 
-  input ==> build(["Build mit<br/>kas-container"])
+  input ==> build(["klex build<br/>klex release"])
   build --> wic[".wic<br/>zum Flashen"]
-  build --> bundle[".rugixb<br/>Update"]
-  build --> report["Board-Report"]
+  build --> bundle[".rugixb<br/>signiertes Update"]
+  build --> report["Board-Report<br/>und SBOM"]
 
   classDef p fill:#dbeafe,stroke:#2563eb,color:#0f172a
   classDef k fill:#dcfce7,stroke:#16a34a,color:#0f172a
@@ -148,7 +148,7 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-  s1["Basis, Updates,<br/>Rückfall, Prüfungen<br/>in QEMU getestet"] --> s2["Härtung und<br/>geprüfter Start<br/>in QEMU getestet"]
+  s1["Basis, Updates,<br/>Rückfall, klex, SBOM<br/>in QEMU getestet"] --> s2["Härtung und<br/>geprüfter Start<br/>in QEMU getestet"]
   s2 --> s3["Erstes<br/>echtes Board"]
   s3 --> s4["Schlüssel im Chip,<br/>Daten verschlüsseln"]
   s4 --> s5["Container-Apps<br/>und ADK"]

@@ -1,5 +1,5 @@
 # Example product for QEMU arm64
-# This is the prod build, it needs KLEX_UPDATE_CERT. For development use dev.yml.
+# This is the prod build, it needs keys: ./klex keys. For development use dev.yml.
 header:
   version: 14
   includes:

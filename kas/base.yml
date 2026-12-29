@@ -50,6 +50,12 @@ repos:
     layers:
       meta-rugix-core:
 
+  # SBOM in CycloneDX format
+  meta-cyclonedx:
+    url: https://github.com/iris-GmbH/meta-cyclonedx.git
+    branch: wrynose
+    commit: 1dfa6257d40723751b5205f4d59e2c85e8c9c4ad
+
   # No url here: standalone this is the current repo. A product sets url/commit
   # for "klex-os", then the same entry points to its checkout. Keep the name.
   klex-os:
@@ -59,6 +65,9 @@ repos:
 # Taken from the environment of the build, kas-container needs "-e KLEX_PUB_KEY"
 env:
   KLEX_PUB_KEY: null
+  # Set by the klex command for prod builds
+  KLEX_BOOT_KEY: null
+  KLEX_UPDATE_CERT: null
 
 local_conf_header:
   shared: |

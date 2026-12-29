@@ -79,8 +79,16 @@ TOML
     PSEUDO_UNLOAD=1 rugix-bundler bundle "$bundle" "${IMGDEPLOYDIR}/${IMAGE_NAME}.rugixb"
 }
 
+# These are on the device, but not in the rootfs. Without this they are missing in the SBOM.
+KLEX_SBOM_RECIPES = "virtual/kernel virtual/bootloader klex-init"
+CYCLONEDX_EXTRA_RUNTIME_RECIPES += "${KLEX_SBOM_RECIPES}"
+do_rootfs[depends] += "${@' '.join(r + ':do_populate_cyclonedx' for r in d.getVar('KLEX_SBOM_RECIPES').split())}"
+
 # Checks the finished image and writes the board report
 do_klex_check_image[depends] += "e2fsprogs-native:do_populate_sysroot mtools-native:do_populate_sysroot virtual/bootloader:do_deploy"
+# Not a shipped file, but the check has to run again if the contract changes
+do_klex_check_image[file-checksums] += "${KLEX_LAYERDIR}/../../cli/klexcli/board.py:True"
+do_klex_check_image[file-checksums] += "${@'${KLEX_BSP_PROVISION}:True' if d.getVar('KLEX_BSP_PROVISION') else ''}"
 python do_klex_check_image() {
     import klex.image
     klex.image.check(d)

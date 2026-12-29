@@ -1,33 +1,169 @@
 # klex-os
 
-Embedded Linux platform based on **Yocto Wrynose (6.0 LTS)**. The base is the
-same on every board and in every product: distro `klex`, read-only rootfs,
-updates and device identity. Products reference klex-os in their kas file.
+Embedded Linux platform for products, based on **Yocto Wrynose (6.0 LTS)**. klex-os
+provides everything that is the same on every device: a small read-only system, signed
+updates with automatic fallback, verified boot, hardening and the tools to build and load
+devices. A product adds its board, its software and its keys.
 
-The only board so far is QEMU arm64.
+```
+product repo    kas.yml, own layers and images, public keys
+     │ includes
+klex-os         base (distro klex) + board support + klex command
+     │ builds
+device          signed boot image + verified system, twice (A/B) + data
+```
 
 Diagrams (German): [docs/architecture.md](docs/architecture.md)
 
----
+**Status:** the only board is QEMU arm64, where everything below is tested. Real hardware,
+the use from a separate product repo with the private klex-os repo, and container apps are
+the next steps.
+
+- [Quick start](#quick-start)
+- [The klex command](#the-klex-command)
+- [Use klex-os in a product](#use-klex-os-in-a-product)
+- [How a device works](#how-a-device-works)
+- [Security](#security)
+- [Add a board](#add-a-board)
+- [Repo layout](#repo-layout)
+- [Tests](#tests)
+
+## Quick start
+
+Requires [mise](https://mise.run) and podman, on macOS or Linux. Podman may run without
+root, Docker is not supported. To start the result, QEMU is needed (`brew install qemu`).
+
+```bash
+mise trust && mise install
+cp .env.example .env                     # enter KLEX_PUB_KEY, your public SSH key
+./klex build examples/qemuarm/dev.yml
+mise run qemu                            # login as root without password, quit: Ctrl-A, X
+```
+
+The first build compiles everything and takes a while, later ones reuse the cache. On
+macOS, give the machine of podman enough memory and CPUs (`podman machine set`).
+
+Yocto runs in a container, so nothing else has to be installed. klex creates three podman
+volumes: downloads and the cache of built parts (shared by all products) and the work
+directory of the project.
+
+## The klex command
+
+`./klex` without arguments asks what to do. With options it runs without questions, for
+example in CI. Without a terminal it never asks, it stops with a message.
+
+| Command                   | Does                                                         | Result           |
+| ------------------------- | ------------------------------------------------------------ | ---------------- |
+| `klex build [config]`     | builds the product                                           | `build/images`   |
+| `klex keys [config]`      | creates the keys of the product once, later checks them      | see below        |
+| `klex release [config]`   | prod build with signed update, SBOM and checksums            | `build/releases` |
+| `klex provision [config]` | loads an image onto a device: `--image`, `--device`, `--yes` | log in `build`   |
+| `klex kas <args>`         | runs `kas-container`, e.g. `klex kas shell <config>`         |                  |
+
+`config` is the kas file of the product. If it is missing, klex looks for it and asks only
+if there are several.
+
+### Dev and prod
+
+A build is a prod build unless it includes `kas/flavour/dev.yml`.
+
+|                              | dev                     | prod                   |
+| ---------------------------- | ----------------------- | ---------------------- |
+| SSH                          | only with `KLEX_PUB_KEY` | only with `KLEX_PUB_KEY` |
+| Login on the serial console  | root without password   | locked                 |
+| U-Boot prompt                | open                    | locked                 |
+| Keys                         | public test key         | own keys, required     |
+| Older updates                | allowed                 | rejected               |
+| Watchdog, second environment | optional, warning       | required               |
+| Debug tools, mDNS            | yes                     | no                     |
+
+### Keys
+
+`klex keys` creates them once per product. Prod builds use them automatically, nothing has
+to be set in the kas file.
+
+| Key                                    | Where                          | Used for                                |
+| -------------------------------------- | ------------------------------ | --------------------------------------- |
+| `boot.pem`                             | `~/.klex/keys/<product id>/`   | signs the boot image                    |
+| `update-signer.key`                    | `~/.klex/keys/<product id>/`   | signs updates                           |
+| `update-ca.key`                        | `~/.klex/keys/<product id>/`   | only for `klex keys --renew`, may be offline |
+| `boot.pub`, `update-ca.crt`, `update-signer.crt` | `keys/` next to the kas file | **commit them**                |
+
+**Save a copy of the private keys, for example in 1Password.** U-Boot on the device only
+accepts `boot.pem`. If it is lost, delivered devices can never be updated again. klex never
+replaces keys and refuses private keys that do not fit to the committed public ones.
+`KLEX_KEYS_DIR` changes the directory.
+
+Devices check the certificate of the signer when they install an update. It is valid for
+two years, klex warns 90 days before. Older releases have to be signed again after that.
+
+### Keys in CI
+
+In CI, the private keys come from secret variables instead of files:
+
+| Variable                 | Content                    | Needed for                   |
+| ------------------------ | -------------------------- | ---------------------------- |
+| `KLEX_BOOT_PRIVATE_KEY`  | `boot.pem`                 | every prod build             |
+| `KLEX_UPDATE_PRIVATE_KEY`| `update-signer.key`        | `klex release`               |
+
+The value is the PEM text, base64 of it for systems that only allow one line
+(`base64 < boot.pem`), or a 1Password reference `op://...`. The public keys come from git, so
+klex notices wrong ones. The private keys are only written to a temporary directory (on Linux
+in memory), are not passed to other programs and are deleted at the end. `update-ca.key` does
+not belong into CI, renew the certificate on your computer.
+
+```bash
+./klex release kas.yml    # with KLEX_PUB_KEY and both variables set
+```
+
+### Releases
+
+`klex release` refuses dev builds and versions that were already released, and asks if there
+are uncommitted changes. Keep the directory of a release:
+
+| File                | Content                                                               |
+| ------------------- | --------------------------------------------------------------------- |
+| `image.wic`         | complete image for new devices                                        |
+| `update.rugixb`     | signed update for devices in the field                                |
+| `sbom.cdx.json`     | all components (CycloneDX), also kernel, U-Boot and bundled libraries |
+| `vex.cdx.json`      | vulnerabilities that are patched or do not apply. Open ones are not checked yet |
+| `board-report.txt`  | partitions and results of all checks                                  |
+| `image.json`        | product, version, commits, checksum                                   |
+| `SHA256SUMS`        | checksums of all files                                                |
+
+The files for `klex provision` are there, too.
+
+### Load a device
+
+`klex provision` takes the board from the kas file, looks for devices, asks before anything
+is deleted, writes the image, reads it back and compares it. It never writes to internal
+disks. Every device is logged in `build/provision-log.jsonl`.
 
 ## Use klex-os in a product
 
-A product is its own repo. Its kas file references klex-os and includes
-`kas/base.yml`, everything else (boards, layers, images) is up to the product:
+A product is its own repo. The kas file includes the base and a board of klex-os:
 
 ```yaml
+# kas.yml, the prod build
 header:
   version: 14
   includes:
     - repo: klex-os
       file: kas/base.yml
+    - repo: klex-os
+      file: kas/bsp/qemuarm64.yml
 
 repos:
   klex-os:
     url: https://github.com/klab365/klex-os.git
-    branch: wrynose # pin with "commit:" for releases
+    branch: wrynose # add "commit:" for releases
 
-machine: qemuarm64
+  acme-gateway:
+    layers:
+      layers/meta-acme:
+
+target:
+  - acme-image
 
 local_conf_header:
   product: |
@@ -36,159 +172,197 @@ local_conf_header:
     KLEX_PRODUCT_VERSION = "1.0.0"
 ```
 
-### Product variables
+```yaml
+# dev.yml, the same for development
+header:
+  version: 14
+  includes:
+    - kas.yml
+    - repo: klex-os
+      file: kas/flavour/dev.yml
+```
 
-The build stops immediately if a required variable is missing or invalid.
+The image is a recipe in the layer of the product:
 
-| Variable               | Required   | Meaning                                                     |
-| ---------------------- | ---------- | ----------------------------------------------------------- |
-| `KLEX_PRODUCT_ID`      | yes        | technical id, `IMAGE_ID` in `/etc/os-release`               |
-| `KLEX_PRODUCT_NAME`    | yes        | display name, also in the login banner                      |
-| `KLEX_PRODUCT_VERSION` | yes        | product version, independent of the klex-os version         |
-| `KLEX_UPDATE_CERT`     | prod only  | path of the certificate for updates     |
-| `KLEX_PUB_KEY`         | yes        | public key for SSH as root, from the environment (`.env`). Several: separated by `;` |
-| `KLEX_BOOT_KEY`        | prod only  | private RSA key (PEM) that signs the boot image             |
-| `KLEX_BUILD_TYPE`      | no, `prod` | `dev` is set by `kas/flavour/dev.yml`                       |
-| `KLEX_HOSTNAME_PREFIX` | no, id     | the device adds a suffix: `acme-gateway-3f9a2c`             |
-| `KLEX_TIMEZONE`        | no, `UTC`  | time zone                                                   |
-| `KLEX_SYSTEM_SIZE`     | no, `1GiB` | size of one A/B slot                                        |
+```bitbake
+# layers/meta-acme/recipes-core/images/acme-image.bb
+SUMMARY = "ACME Gateway"
+LICENSE = "MIT"
 
+inherit klex-image
 
-Build it with plain kas: `KLEX_PUB_KEY="$(cat ~/.ssh/id_ed25519.pub)" kas-container --runtime-args "-e KLEX_PUB_KEY" build kas.yml`. `examples/`
-contains one example product per board, currently `examples/qemuarm`.
+IMAGE_INSTALL += "jq"
+```
 
-Images use `inherit klex-image`, which makes the rootfs read-only.
+`examples/qemuarm` is a complete example inside of this repo.
 
-On macOS the build must be in a podman volume, because Yocto needs a
-case-sensitive file system. See the `kas` task in `mise.toml` for the arguments.
+> This was tested with a local copy of klex-os. klex-os is a private repo, the container
+> needs access to it. This and a simple way to run `klex` in a product repo are still open.
 
----
+### Settings
+
+The build stops at once if something required is missing, and lists all mistakes.
+
+| Variable               | Default    | Meaning                                                          |
+| ---------------------- | ---------- | ---------------------------------------------------------------- |
+| `KLEX_PRODUCT_ID`      | required   | technical id, also the start of the hostname                     |
+| `KLEX_PRODUCT_NAME`    | required   | display name                                                     |
+| `KLEX_PRODUCT_VERSION` | required   | version of the product, `1.0.0`. Increase it for every release   |
+| `KLEX_HOSTNAME_PREFIX` | product id | the device adds a suffix: `acme-gateway-3f9a2c`                  |
+| `KLEX_TIMEZONE`        | `UTC`      |                                                                  |
+| `KLEX_SYSTEM_SIZE`     | `1GiB`     | size of a system slot. Cannot be changed on delivered devices    |
+
+From the environment or `.env`, never in the kas file:
+
+| Variable        | Meaning                                                                             |
+| --------------- | ----------------------------------------------------------------------------------- |
+| `KLEX_PUB_KEY`  | required, public SSH key for root. Several separated by `;`, or a 1Password reference `op://...` |
+| `KLEX_KEYS_DIR` | directory of the private keys, default `~/.klex/keys`                                |
+| `KLEX_BOOT_PRIVATE_KEY`, `KLEX_UPDATE_PRIVATE_KEY` | private keys for CI, see [Keys in CI](#keys-in-ci)  |
+
+`KLEX_BOOT_KEY` and `KLEX_UPDATE_CERT` are set by klex.
+
+### Extend the system
+
+| Goal                     | How                                                                             |
+| ------------------------ | ------------------------------------------------------------------------------- |
+| more packages            | `IMAGE_INSTALL` in the image recipe                                             |
+| open a port              | file in `/etc/klex/firewall.d`, e.g. `tcp dport 443 accept`                     |
+| keep more data           | file in `/etc/rugix/state`, see `klex.toml` of `klex-rugix-conf`                |
+| Wi-Fi, Bluetooth, ...    | `DISTRO_FEATURES:append = " wifi"` and the packages, they are off by default    |
+| bundled software in SBOM | `CYCLONEDX_EXTRA_BOM_FILES` in the recipe                                       |
+
+## How a device works
+
+### Partitions
+
+| Nr. | Name       | Size   | Content                                       |
+| --- | ---------- | ------ | --------------------------------------------- |
+| 1   | `config`   | 16 MB  | state of Rugix                                |
+| 2   | `boot-a`   | 64 MB  | signed boot image: kernel, `klex-init`, root hash |
+| 3   | `system-a` | 1 GB   | system, read-only                             |
+| 4   | `boot-b`   | 64 MB  | like 2                                        |
+| 5   | `system-b` | 1 GB   | like 3                                        |
+| 6   | `data`     | rest   | everything persistent                         |
+
+The image contains 1 to 3. The rest is created at the first start and uses the whole disk.
+
+### Start
+
+1. **U-Boot** has the boot logic and the public key built in. It selects the slot, starts
+   the watchdog if the board can do it and verifies the signature of the boot image.
+2. **klex-init** opens the system with dm-verity. The root hash is part of the signed image.
+3. **rugix-ctrl** mounts the persistent data, then starts **systemd**.
+4. **klex-boot-confirm** confirms a new version after 30 seconds without failed units.
+
+### Updates
+
+An update is written to the unused slot while the device is running. The new version is
+started exactly once. Without confirmation, the next start leads back to the old version:
+after a broken or frozen kernel, a changed system, a crashing service or a power loss.
+
+Updates are rejected if they are not signed with the key of the product, made for another
+product or, in prod builds, older than the running version. They do not replace U-Boot and
+the partition table.
+
+```bash
+rugix-ctrl update install /data/update.rugixb    # on the device
+```
+
+### Persistent data
+
+The system is read-only. These paths survive reboots and updates:
+
+| Path              | Content                                              |
+| ----------------- | ---------------------------------------------------- |
+| `/data`           | data of the product, host key of SSH in `/data/klex` |
+| `/var/log`        | journal, at most 64 MB                               |
+| `/etc/machine-id` | identity of the device                               |
+
+They are not reset if an update fails, so an older version must be able to read them.
+
+## Security
+
+| Attack                                          | Protection                                                    |
+| ----------------------------------------------- | ------------------------------------------------------------- |
+| changed or foreign kernel                       | U-Boot verifies the signature                                 |
+| changed system                                  | dm-verity, the root hash is signed                            |
+| changed boot command in the U-Boot environment  | only the two slot variables are read                          |
+| serial console                                  | prod: neither U-Boot prompt nor login                         |
+| network                                         | firewall, only SSH with a key is open                         |
+| manipulated or old update                       | signature, product and version are checked first              |
+| programs in `/data`, access to raw memory       | mounted without exec and devices, kernel lockdown in prod     |
+
+Limits:
+
+- **U-Boot itself is not verified.** That needs keys in the SoC and depends on the board.
+  Until then, somebody with physical access can replace it.
+- `/data` is not encrypted.
+- Root can select the other slot, which may contain the previous version.
+- Outgoing connections are not restricted.
+
+## Add a board
+
+**The board implements, the base checks.** The base creates the boot command, partitions,
+U-Boot environment config, Rugix config and login console from a few values.
+
+1. Copy `kas/bsp/qemuarm64.yml` to `kas/bsp/<board>.yml` and fill in the values. They are
+   explained in the file.
+2. Create `layers/meta-bsp-<board>` with what depends on the hardware:
+   - a working U-Boot and kernel, usually from the layer of the vendor
+   - if their recipes have other names than `u-boot` and `linux-yocto`: a `.bbappend` with
+     `require recipes-bsp/u-boot/klex-u-boot.inc` or `require recipes-kernel/linux/klex-kernel.inc`
+   - the public key (`KLEX_KEY_DTB`) in the control device tree of U-Boot
+   - drivers for disk and watchdog, two copies of the U-Boot environment
+   - `provision.py`, which loads images onto the board, and `KLEX_BSP_PROVISION` in `layer.conf`
+3. Create `examples/<board>/kas.yml` and `dev.yml` and build them. The build stops at
+   everything that is missing and says how to fix it.
+4. Test update, fallback, a broken kernel and power loss on the device. The build cannot
+   prove how the hardware behaves.
+
+| When               | Checks of the build                                                               |
+| ------------------ | --------------------------------------------------------------------------------- |
+| at the start       | values of product and board, keys, whether the board can do the boot flow         |
+| before compiling   | kernel: drivers, dm-verity, firewall, hardening                                   |
+| before compiling   | U-Boot: verifies images, cannot be interrupted, environment is stored and protected |
+| finished image     | key in U-Boot, signature, root hash, sizes, logins, SBOM, contract of `provision.py` |
+
+`provision.py` contains one class with `find()`, `write()` and optionally `read()`. The
+contract is in [cli/klexcli/board.py](cli/klexcli/board.py), an example in
+[layers/meta-bsp-qemuarm64/provision.py](layers/meta-bsp-qemuarm64/provision.py).
+
+Limits: only U-Boot as boot flow and only GPT disks. There is no space reserved for a
+bootloader on the same disk yet, such a board needs its own `WKS_FILE`.
 
 ## Repo layout
 
 ```
 klex-os/
+├── klex, cli/                  the klex command (Python, standard library only)
 ├── kas/
-│   ├── base.yml                ← upstream layers (pinned) and distro, always first
-│   ├── bsp/qemuarm64.yml       ← one file per board
-│   └── flavour/
-│       ├── dev.yml             ← dev build: debug tools, root login without password
-│       └── ci.yml              ← CI cache paths
+│   ├── base.yml                upstream layers (pinned commits) and distro
+│   ├── bsp/<board>.yml         values of a board
+│   └── flavour/dev.yml, ci.yml
 ├── layers/
-│   ├── meta-platform-core/     ← distro, image class, updates, board checks
-│   └── meta-bsp-qemuarm64/     ← only what is special about the board
-└── examples/                   ← one example product per board
+│   ├── meta-platform-core/     the base
+│   │   ├── conf/distro/        distro klex, defaults of all KLEX_ variables
+│   │   ├── classes-*/          image class and build checks
+│   │   ├── lib/klex/           rules of the checks, signing, dm-verity
+│   │   └── recipes-*/
+│   └── meta-bsp-<board>/       only what is special about a board
+├── examples/<board>/           an example product per board
+├── tests/
+├── docs/architecture.md
+└── mise.toml                   tools and tasks for working on klex-os
 ```
 
-## Work on klex-os
+One branch per Yocto LTS release, `wrynose` is the default branch.
 
-Requires `mise` and `podman`.
+## Tests
 
-```bash
-mise install
-cp .env.example .env                           # enter KLEX_PUB_KEY, the public SSH key
-mise run kas build examples/qemuarm/dev.yml   # dev build
-mise run qemu                                 # start it, login as root without password on the console
-mise run test:qemu                            # prod build, tests updates in QEMU
-```
+| Command             | Tests                                                                         |
+| ------------------- | ----------------------------------------------------------------------------- |
+| `mise run test:cli` | the klex command, a few seconds                                               |
+| `mise run test:qemu` | builds a prod image and tests start, updates, fallback and attacks in QEMU, about 10 minutes with a filled cache |
 
-`kas.yml` of the example is the prod build and needs `KLEX_UPDATE_CERT`. Both
-QEMU tasks need `qemu-system-aarch64` on the host (`brew install qemu`). The test uses its own keys in `build/qemu`.
-
-Artifacts are in the podman volume `klex-os-work`, below
-`build/tmp/deploy/images/<machine>/`: `.wic` for flashing, `.rugixb` for updates
-and `.board-report.txt`.
-
-## Updates
-
-Rugix Ctrl with two slots, the kernel is part of the slot. The new system is
-started once and confirmed by `klex-boot-confirm` after 30 seconds without failed
-units. In all other cases the next start leads back to the old slot.
-
-`KLEX_UPDATE_CERT` is installed as the trusted root. Bundles must be signed with a
-certificate of this CA. SHA-1 certificates are rejected, so use `-sha256` with the
-`openssl` of macOS.
-
-An update is rejected if it is not signed, made for another product or, in prod
-builds, older than the running version.
-
-## Security
-
-Every step verifies the next one:
-
-```
-U-Boot (public key built in) -> signed boot image -> root hash -> system (dm-verity)
-```
-
-- The boot image contains the kernel, `klex-init` and the root hash of the system.
-  Changing the kernel or a single byte of the system stops the start of this slot.
-- The boot logic is part of U-Boot. Only the two slot variables are read from the
-  stored environment. Prod builds cannot be interrupted on the serial console.
-- Firewall: only SSH is open. A product opens ports with files in
-  `/etc/klex/firewall.d`, for example `tcp dport 443 accept`.
-- Kernel lockdown and no raw memory access in prod builds, hardened sysctl settings,
-  no programs or devices on `/data`.
-
-Limits:
-
-- **U-Boot itself is not verified yet.** That needs keys in the SoC and depends on the
-  board. Until then, somebody with physical access can replace U-Boot.
-- `/data` is not encrypted.
-- Root can select the other slot, which may contain the previous version.
-
-Create the key once and keep it outside of the repo. Devices only start images
-signed with this key, and it is part of U-Boot, which updates do not replace.
-**If the key is lost, delivered devices cannot be updated anymore.**
-
-```bash
-openssl genrsa -out boot.pem 4096
-```
-
-Dev builds use the public key pair in `layers/meta-platform-core/files/keys`. Prod
-builds refuse it.
-
-## Persistent data
-
-The rootfs is read-only. These paths survive reboots and updates:
-
-| Path              | Content                                                        |
-| ----------------- | -------------------------------------------------------------- |
-| `/data`           | application data, SSH host key in `/data/klex`                 |
-| `/var/log`        | journal, at most 64 MB                                         |
-| `/etc/machine-id` | identity of the device                                         |
-
-A product adds more with files in `/etc/rugix/state`, see `klex.toml` of
-`klex-rugix-conf`.
-
-## Add a board
-
-1. Copy `kas/bsp/qemuarm64.yml` to `kas/bsp/<board>.yml` and fill in the values.
-2. Add `layers/meta-bsp-<board>` with what depends on the hardware:
-   - a working U-Boot and kernel, usually from the layer of the vendor
-   - if their recipes are not named `u-boot` and `linux-yocto`: one `.bbappend` each
-     with `require recipes-bsp/u-boot/klex-u-boot.inc` and
-     `require recipes-kernel/linux/klex-kernel.inc`
-   - the public key (`KLEX_KEY_DTB`) in the control device tree of U-Boot
-   - drivers for disk and watchdog, two copies of the U-Boot environment
-3. Add `examples/<board>/kas.yml` and `dev.yml` and build them. The build stops at
-   everything that is missing and says how to fix it.
-
-The base generates the boot command, partition layout, U-Boot environment config,
-Rugix config and login console from these values. The build checks:
-
-| When                  | Check                                                                      |
-| --------------------- | -------------------------------------------------------------------------- |
-| start of the build    | all `KLEX_BSP_*` values are set and valid                                  |
-| start of the build    | the board is able to do the chosen `KLEX_BSP_BOOT_FLOW`                     |
-| before compiling      | kernel: drivers, dm-verity, firewall and hardening are built in            |
-| before compiling      | U-Boot: verifies images, cannot be interrupted, environment is stored and protected |
-| finished image        | key, signature and root hash match, sizes, update tools                    |
-
-The watchdog is started by U-Boot if it has a driver for the board, otherwise by
-`KLEX_BSP_UBOOT_WATCHDOG`. If neither is possible, the board report warns: a kernel
-that freezes before systemd starts then stays frozen.
-
-The result is printed as a board report. The build cannot prove how the hardware
-behaves, so test update, rollback, a broken kernel and power loss on the device.
-
-Limits: only U-Boot as boot flow and a GPT disk. A SoC that loads its bootloader from this disk needs its own `WKS_FILE`.
+`test:qemu` uses its own keys in `build/qemu`. Other tasks: `mise tasks`.
