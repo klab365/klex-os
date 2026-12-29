@@ -47,6 +47,7 @@ The build stops immediately if a required variable is missing or invalid.
 | `KLEX_PRODUCT_VERSION` | yes        | product version, independent of the klex-os version         |
 | `KLEX_UPDATE_CERT`     | prod only  | path of the certificate for updates     |
 | `KLEX_PUB_KEY`         | yes        | public key for SSH as root, from the environment (`.env`). Several: separated by `;` |
+| `KLEX_BOOT_KEY`        | prod only  | private RSA key (PEM) that signs the boot image             |
 | `KLEX_BUILD_TYPE`      | no, `prod` | `dev` is set by `kas/flavour/dev.yml`                       |
 | `KLEX_HOSTNAME_PREFIX` | no, id     | the device adds a suffix: `acme-gateway-3f9a2c`             |
 | `KLEX_TIMEZONE`        | no, `UTC`  | time zone                                                   |
@@ -108,6 +109,44 @@ units. In all other cases the next start leads back to the old slot.
 certificate of this CA. SHA-1 certificates are rejected, so use `-sha256` with the
 `openssl` of macOS.
 
+An update is rejected if it is not signed, made for another product or, in prod
+builds, older than the running version.
+
+## Security
+
+Every step verifies the next one:
+
+```
+U-Boot (public key built in) -> signed boot image -> root hash -> system (dm-verity)
+```
+
+- The boot image contains the kernel, `klex-init` and the root hash of the system.
+  Changing the kernel or a single byte of the system stops the start of this slot.
+- The boot logic is part of U-Boot. Only the two slot variables are read from the
+  stored environment. Prod builds cannot be interrupted on the serial console.
+- Firewall: only SSH is open. A product opens ports with files in
+  `/etc/klex/firewall.d`, for example `tcp dport 443 accept`.
+- Kernel lockdown and no raw memory access in prod builds, hardened sysctl settings,
+  no programs or devices on `/data`.
+
+Limits:
+
+- **U-Boot itself is not verified yet.** That needs keys in the SoC and depends on the
+  board. Until then, somebody with physical access can replace U-Boot.
+- `/data` is not encrypted.
+- Root can select the other slot, which may contain the previous version.
+
+Create the key once and keep it outside of the repo. Devices only start images
+signed with this key, and it is part of U-Boot, which updates do not replace.
+**If the key is lost, delivered devices cannot be updated anymore.**
+
+```bash
+openssl genrsa -out boot.pem 4096
+```
+
+Dev builds use the public key pair in `layers/meta-platform-core/files/keys`. Prod
+builds refuse it.
+
 ## Persistent data
 
 The rootfs is read-only. These paths survive reboots and updates:
@@ -124,19 +163,26 @@ A product adds more with files in `/etc/rugix/state`, see `klex.toml` of
 ## Add a board
 
 1. Copy `kas/bsp/qemuarm64.yml` to `kas/bsp/<board>.yml` and fill in the values.
-2. Add `layers/meta-bsp-<board>` for kernel or U-Boot changes, if needed.
-3. Add `examples/<board>/kas.yml` and `dev.yml` and build them.
+2. Add `layers/meta-bsp-<board>` with what depends on the hardware:
+   - a working U-Boot and kernel, usually from the layer of the vendor
+   - if their recipes are not named `u-boot` and `linux-yocto`: one `.bbappend` each
+     with `require recipes-bsp/u-boot/klex-u-boot.inc` and
+     `require recipes-kernel/linux/klex-kernel.inc`
+   - the public key (`KLEX_KEY_DTB`) in the control device tree of U-Boot
+   - drivers for disk and watchdog, two copies of the U-Boot environment
+3. Add `examples/<board>/kas.yml` and `dev.yml` and build them. The build stops at
+   everything that is missing and says how to fix it.
 
-The base generates the boot script, partition layout, U-Boot environment config,
+The base generates the boot command, partition layout, U-Boot environment config,
 Rugix config and login console from these values. The build checks:
 
 | When                  | Check                                                                      |
 | --------------------- | -------------------------------------------------------------------------- |
 | start of the build    | all `KLEX_BSP_*` values are set and valid                                  |
 | start of the build    | the board is able to do the chosen `KLEX_BSP_BOOT_FLOW`                     |
-| before compiling      | kernel: drivers for disk, file systems, watchdog are built in              |
-| before compiling      | U-Boot: commands of the boot script, environment is stored and matches, two copies in prod |
-| finished image        | kernel and device tree in the slot, boot script, sizes, update tools       |
+| before compiling      | kernel: drivers, dm-verity, firewall and hardening are built in            |
+| before compiling      | U-Boot: verifies images, cannot be interrupted, environment is stored and protected |
+| finished image        | key, signature and root hash match, sizes, update tools                    |
 
 The watchdog is started by U-Boot if it has a driver for the board, otherwise by
 `KLEX_BSP_UBOOT_WATCHDOG`. If neither is possible, the board report warns: a kernel
@@ -145,5 +191,4 @@ that freezes before systemd starts then stays frozen.
 The result is printed as a board report. The build cannot prove how the hardware
 behaves, so test update, rollback, a broken kernel and power loss on the device.
 
-Limits: only U-Boot as boot flow and a GPT disk with the boot script in the first
-partition. A SoC that loads its bootloader from this disk needs its own `WKS_FILE`.
+Limits: only U-Boot as boot flow and a GPT disk. A SoC that loads its bootloader from this disk needs its own `WKS_FILE`.

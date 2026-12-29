@@ -1,26 +1,37 @@
-# Same partitions on every board: 1 boot, 2 slot A, 3 slot B, 4 data
+# Same partitions on every board:
+#   1 config, 2 boot A, 3 system A, 4 boot B, 5 system B, 6 data
 [config-partition]
 partition = 1
 protected = true
 
 [data-partition]
-partition = 4
+partition = 6
 
 [boot-flow]
 type = "uboot"
 
 [boot-groups.a]
-slots = { system = "system-a" }
+slots = { boot = "boot-a", system = "system-a" }
 
 [boot-groups.b]
-slots = { system = "system-b" }
+slots = { boot = "boot-b", system = "system-b" }
 
-[slots.system-a]
+[slots.boot-a]
 type = "block"
 partition = 2
 immutable = true
 
-[slots.system-b]
+[slots.system-a]
 type = "block"
 partition = 3
+immutable = true
+
+[slots.boot-b]
+type = "block"
+partition = 4
+immutable = true
+
+[slots.system-b]
+type = "block"
+partition = 5
 immutable = true

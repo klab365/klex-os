@@ -4,6 +4,11 @@ After=multi-user.target
 
 [Service]
 Type=exec
+NoNewPrivileges=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_UNIX
 ExecStart=@LIBEXECDIR@/klex-boot-confirm
 
 [Install]

@@ -1,0 +1,22 @@
+SUMMARY = "Config partition of Rugix, starts the bootstrapping at the first boot"
+LICENSE = "MIT"
+LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
+
+PACKAGE_ARCH = "${MACHINE_ARCH}"
+
+inherit nopackages deploy
+
+DEPENDS = "dosfstools-native mtools-native"
+
+do_compile[noexec] = "1"
+do_install[noexec] = "1"
+
+do_deploy() {
+    rm -rf ${B}/fat ${B}/klex-config.vfat
+    install -d ${B}/fat/.rugix
+    touch ${B}/fat/.rugix/bootstrap
+    mkdosfs -n CONFIG -C ${B}/klex-config.vfat 16384
+    mcopy -i ${B}/klex-config.vfat -s ${B}/fat/.rugix ::/
+    install -m 0644 ${B}/klex-config.vfat ${DEPLOYDIR}/klex-config.vfat
+}
+addtask deploy after do_compile before do_build

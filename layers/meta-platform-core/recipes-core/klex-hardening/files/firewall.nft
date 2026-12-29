@@ -1,0 +1,28 @@
+#!/usr/sbin/nft -f
+# Everything from outside is blocked except SSH. A product opens more ports with
+# files in /etc/klex/firewall.d, e.g. "tcp dport 443 accept".
+flush ruleset
+
+table inet klex {
+    chain input {
+        type filter hook input priority filter; policy drop;
+
+        iif lo accept
+        ct state established,related accept
+        ct state invalid drop
+
+        icmp type echo-request limit rate 10/second accept
+        icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert } ip6 hoplimit 255 accept
+        icmpv6 type { packet-too-big, time-exceeded, parameter-problem } accept
+        icmpv6 type echo-request limit rate 10/second accept
+        ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+
+        tcp dport 22 accept
+
+        include "/etc/klex/firewall.d/*.nft"
+    }
+
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+    }
+}

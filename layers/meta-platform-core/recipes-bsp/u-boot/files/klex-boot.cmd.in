@@ -1,0 +1,40 @@
+# Built into U-Boot as bootcmd, so it cannot be changed on the disk. Same logic on
+# every board:
+#   rugix_bootpart    confirmed slot (2 = A, 3 = B)
+#   rugix_boot_spare  1 = try the other slot once
+# Only these two variables are read from the stored environment.
+@@INIT@@
+if test "${rugix_bootpart}" != "2" && test "${rugix_bootpart}" != "3"; then
+setenv rugix_boot_spare 0
+setenv rugix_bootpart 2
+saveenv
+fi
+slot=${rugix_bootpart}
+if test "${rugix_boot_spare}" = "1"; then
+if test "${rugix_bootpart}" = "3"; then
+slot=2
+else
+slot=3
+fi
+# Cleared before the attempt, so that the next reset leads to the old slot
+setenv rugix_boot_spare 0
+saveenv
+fi
+if test "${slot}" = "3"; then
+boot=4
+system=5
+else
+boot=2
+system=3
+fi
+echo "klex-os: booting slot ${slot} (confirmed: ${rugix_bootpart})"
+setenv bootargs "root=@@PART@@${system} console=@@CONSOLE@@ panic=10 watchdog.open_timeout=60 @@ARGS@@"
+# Covers a kernel that freezes before systemd takes over the watchdog
+@@WATCHDOG@@
+if load @@DISK@@:${boot} @@FITADDR@@ fitImage; then
+@@BOOTM@@
+fi
+# Only reached if the kernel cannot be started or its signature is wrong
+echo "klex-os: cannot boot slot ${slot}, resetting"
+sleep 1
+reset

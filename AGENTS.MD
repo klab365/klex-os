@@ -59,6 +59,9 @@ flavour, and sets the product variables. See `examples/qemuarm/kas.yml`.
 
 - `base.yml`: upstream layers (pinned commits, Wrynose), distro `klex`
 - `bsp/<board>.yml`: `machine:`, board layers and the `KLEX_BSP_*` values, no includes. Currently only `qemuarm64`.
+- Boot chain: U-Boot verifies `fitImage` (FIT signature), `klex-init` opens the system with dm-verity. Slot images are made in `klex-image.bbclass` and `lib/klex`. Never write into `system.img` afterwards, this breaks the root hash.
+- The base checks, the BSP implements: put hardware specific code into the BSP layer and add a check with a helpful message to `lib/klex`.
+- `tests/layers` is only for `test:qemu`, never include it in a product.
 - Boot script, partitions, Rugix and env config are generated from `KLEX_BSP_*` in `meta-platform-core`. Do not copy them into a BSP. The checks are in `lib/klex`.
 - `examples/<board>/kas.yml` is the prod build, `dev.yml` adds the dev flavour.
 - `flavour/dev.yml`: debug tools and open root login. Without it, the build is a prod build.
