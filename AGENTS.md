@@ -1,0 +1,110 @@
+# AGENTS.md
+
+Context for AI agents working in this repo. What klex-os does and how it is used is in
+[README.md](README.md), read it first. This file contains how the parts work together, the
+rules and the traps.
+
+## What this repo is
+
+A Yocto platform (Wrynose, 6.0 LTS) that products include as a library through kas. Goal:
+the same secure base on every board, a new board needs as little as possible, and mistakes
+are found by the build instead of on the device.
+
+Three parts with clear borders:
+
+| Part                              | Contains                                  | Must not contain        |
+| --------------------------------- | ----------------------------------------- | ----------------------- |
+| base: `layers/meta-platform-core` | everything that is equal everywhere, all checks | board or product specifics |
+| board: `kas/bsp/<board>.yml`, `layers/meta-bsp-<board>` | values, drivers, `provision.py` | copies of generated files |
+| `klex`, `cli/`                    | build, keys, release, provisioning        | board specifics         |
+
+## Commands
+
+```bash
+./klex build examples/qemuarm/dev.yml          # dev build, result in build/images
+./klex kas shell examples/qemuarm/dev.yml -c "bitbake -n example-image"   # quick check of recipes
+./klex kas shell examples/qemuarm/dev.yml      # interactive BitBake shell
+mise run test:cli                              # after changes in cli/ or a provision.py
+mise run test:qemu                             # after changes to boot, updates, kernel, U-Boot or security
+mise run qemu                                  # start the dev image, needs a terminal
+mise run cache:info                            # disk usage of the volumes
+mise run clean                                 # delete the work volume, asks first
+```
+
+- Builds need `KLEX_PUB_KEY` in the environment or in `.env`.
+- Always use `klex` or `mise run kas`, never `kas-container` directly: klex passes the volumes.
+- `klex release` and prod builds need real keys. For tests, set `KLEX_KEYS_DIR` to a
+  directory below `build/` and remove the keys and `examples/*/keys` afterwards.
+
+## Where things are
+
+| Topic                         | Place                                                               |
+| ----------------------------- | ------------------------------------------------------------------- |
+| defaults of `KLEX_` variables | `conf/distro/klex.conf`                                             |
+| check of all values           | `classes-global/klex-config-check.bbclass`, `lib/klex/bsp.py`       |
+| check of kernel and U-Boot    | `classes-global/klex-bsp-check.bbclass`, `lib/klex/bsp.py`          |
+| check of the image, board report | `lib/klex/image.py`                                              |
+| slot images, bundle           | `classes-recipe/klex-image.bbclass`, `lib/klex/{image,fit,verity}.py` |
+| boot command of U-Boot        | `recipes-bsp/u-boot/files/klex-boot.cmd.in`, `klex-u-boot.inc`      |
+| kernel options                | `recipes-kernel/linux/klex-kernel.inc` and `files/*.cfg`            |
+| start of the verified system  | `recipes-bsp/klex-init`                                             |
+| partitions, Rugix, env config | `recipes-bsp/klex-board`, `files/wic/klex-ab.wks.in`                |
+| confirmation, update check, persistent paths | `recipes-core/klex-rugix-conf`                       |
+| firewall, sysctl, mounts      | `recipes-core/klex-hardening`                                       |
+
+Paths are relative to `layers/meta-platform-core`.
+
+How an image is made: rootfs → ext4 → `do_klex_slot` appends the dm-verity tree and signs
+the boot image that contains the root hash → `do_image_wic` → `do_klex_check_image` checks
+everything and writes the board report and `*.klex.json`, which tells `klex` the files.
+
+## Rules
+
+Base and boards
+- The base checks, the board implements. For everything a board can do wrong, add a check to
+  `lib/klex` with a message that says how to fix it. Test it with a wrong value.
+- Boot command, partitions, Rugix and env config are generated from `KLEX_BSP_*`. Never copy
+  them into a board layer.
+- klex-os layers are declared under the repo key `klex-os` without `url`: here it is this
+  repo, a product adds the `url`. Never rename the key, never use `path: layers/...`.
+- Every image uses `inherit klex-image`. Persistent data belongs in `/data`.
+- Pin upstream layers to commits in `kas/base.yml`.
+
+Security
+- Never print, commit or replace private keys. Only `cli/klexcli/keys.py` creates them. The
+  only committed key is `files/keys/dev-boot-INSECURE.pem`, prod builds refuse it.
+- No answer is never a success: an update is only confirmed if systemd answers.
+- A change that weakens prod needs a reason and a line in the limits of the README.
+- Software on the device outside of the rootfs belongs into `KLEX_SBOM_RECIPES`, bundled
+  libraries into `CYCLONEDX_EXTRA_BOM_FILES`.
+
+klex
+- Python with the standard library only. Questions and safety checks belong into `cli/`,
+  access to the device into `provision.py` of the board.
+- Everything that klex asks must also work as option. Without a terminal it must not wait.
+- Incompatible changes to `cli/klexcli/board.py` increase `CONTRACT`.
+
+Repo
+- `examples/<board>/kas.yml` is the prod build, `dev.yml` adds the dev flavour.
+- `tests/layers` is only for `test:qemu`, never include it in a product.
+- Work in feature branches, merge with a pull request into `wrynose`. There is no `main`.
+- Never commit `build/`, `.env` or `examples/*/keys/`.
+- Keep README.md, this file and `docs/architecture.md` up to date.
+
+## Traps
+
+- `system.img` must not be changed after `do_klex_slot`, also not by wic (`--label` writes
+  into it). It would break the root hash.
+- Use `IMAGE_LINK_NAME`, not `IMAGE_NAME`, for files of earlier tasks: its time stamp is newer
+  if only a later task runs again.
+- U-Boot `.cfg` files in `SRC_URI` are read from the layer. Generated options are merged in
+  `do_configure:append` of `klex-u-boot.inc`.
+- `KERNEL_EXTRA_FEATURES` of `linux-yocto` is applied last and turns the firewall into modules.
+- Dev and prod builds replace each other in the deploy directory, `klex build` copies them out.
+- The image has no `timeout`, `netstat` or `chrt`, and BusyBox `head` and `tail` need `-n`.
+- Changing the CPUs of the podman machine invalidates the parse cache, the next build can
+  report a changed basehash once.
+- The podman machine on macOS caches mounted files for a moment. Do not reuse the name of a
+  file that was just deleted or replaced.
+- In scripts with `pipefail`, `| grep -q` can fail although it matches. See `tests/qemu.sh`.
+- mise sets the variables of `mise.toml` again for every tool, so `.env` is only read by klex.
