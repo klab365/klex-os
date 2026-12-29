@@ -19,6 +19,7 @@ def parser():
     c.add_argument("--image", choices=("dev", "prod"), help="which build")
     c.add_argument("--device", help="which device, if there are several")
     c.add_argument("--yes", action="store_true", help="do not ask before everything on the device is deleted")
+    sub.add_parser("setup", help="prepare podman: image and volumes, other commands do it automatically")
     sub.add_parser("kas", help="run kas-container with the volumes of the project")
     return p
 
@@ -39,6 +40,8 @@ def main(argv=None):
             build.build(project, project.config(args.config), args.verbose)
         elif args.command == "provision":
             provision.provision(project, project.config(args.config), args.image, args.device, args.yes)
+        elif args.command == "setup":
+            project.setup()
         elif args.command == "kas":
             project.setup()
             command, env = project.kas_command(args.args)

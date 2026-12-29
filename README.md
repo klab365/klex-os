@@ -83,7 +83,8 @@ klex-os/
 
 ## Work on klex-os
 
-Requires `mise` and `podman`.
+Requires `mise` and `podman`, on macOS and Linux. Podman may run without root. Docker is not
+supported.
 
 ```bash
 mise install

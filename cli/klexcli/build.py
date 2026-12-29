@@ -67,7 +67,7 @@ def export(project, wanted):
         os.makedirs(project.images_dir, exist_ok=True)
         tmp = tempfile.mkdtemp(prefix=".new-", dir=project.images_dir)
         try:
-            p = subprocess.Popen(["podman", "run", "--rm", "--user", "root", "-v", project.work + ":/yocto:ro",
+            p = subprocess.Popen(["podman", "run", "--rm", "--user", "root", "--security-opt", "label=disable", "-v", project.work + ":/yocto:ro",
                                   "--entrypoint", "tar", project.image, "-C", deploy, "-chf", "-", *info["files"].values()],
                                  stdout=subprocess.PIPE)
             with tarfile.open(fileobj=p.stdout, mode="r|") as tar:

@@ -26,15 +26,7 @@ postinstall = "mise run setup"
 
 [tasks.setup]
 description = "Pull the kas image and create the podman volumes (idempotent)"
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-podman info >/dev/null || { echo "podman not reachable (macOS: podman machine start)" >&2; exit 1; }
-podman image exists "$KAS_CONTAINER_IMAGE" || podman pull "$KAS_CONTAINER_IMAGE"
-for vol in "$KLEX_VOL_DOWNLOADS" "$KLEX_VOL_SSTATE" "$KLEX_VOL_WORK"; do
-  podman volume exists "$vol" || podman volume create --uid "$(id -u)" --gid "$(id -g)" "$vol"
-done
-'''
+run = "./klex setup"
 
 [tasks.kas]
 description = "Run kas-container with the podman volumes, e.g. mise run kas shell <config>"

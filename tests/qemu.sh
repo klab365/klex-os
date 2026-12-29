@@ -17,7 +17,7 @@ check() { # title expected actual
 }
 dev() { ssh -q -i "$Q/ssh" -p "$PORT" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=3 -o StrictHostKeyChecking=no \
   -o UserKnownHostsFile=/dev/null root@127.0.0.1 "$@"; }
-volume() { podman run --rm -i --user root -v "$KLEX_VOL_WORK:/v:ro" -v "$PWD/$Q:/q" --entrypoint "$1" "$KAS_CONTAINER_IMAGE" "${@:2}"; }
+volume() { podman run --rm -i --user root --security-opt label=disable -v "$KLEX_VOL_WORK:/v:ro" -v "$PWD/$Q:/q" --entrypoint "$1" "$KAS_CONTAINER_IMAGE" "${@:2}"; }
 boot_id() { dev cat /proc/sys/kernel/random/boot_id 2>/dev/null || true; }
 version() { dev 'sed -n s/^IMAGE_VERSION=//p /etc/os-release' 2>/dev/null || echo unreachable; }
 groups() { dev rugix-ctrl system info 2>/dev/null | sed 's/.*"activeGroup":"\(.\)","defaultGroup":"\(.\)".*/\1\2/'; }
@@ -91,7 +91,7 @@ volume sh -euc 'b=$(find /v/build/tmp/work/*/rugix-bundler-native /v/build/tmp/s
   for v in 0.1.0 0.2.0; do "$b" signatures sign /q/$v.rugixb /q/platform.crt /q/platform.key /q/$v-signed.rugixb; done
   "$b" signatures sign /q/0.2.0.rugixb /q/other.crt /q/other.key /q/other.rugixb'
 # The tools of the build need their original path
-podman run --rm --user root -v "$KLEX_VOL_WORK:/yocto:ro" -v "$PWD:/repo" --entrypoint bash "$KAS_CONTAINER_IMAGE" -euc '
+podman run --rm --user root --security-opt label=disable -v "$KLEX_VOL_WORK:/yocto:ro" -v "$PWD:/repo" --entrypoint bash "$KAS_CONTAINER_IMAGE" -euc '
   work=$(ls -d /yocto/build/tmp/work/*/example-image/1.0)
   export PATH="$work/recipe-sysroot-native/usr/bin:$work/recipe-sysroot-native/usr/sbin:$PATH"
   python3 -B /repo/tests/make_boot_images.py "$work/klex-slot" /repo/'"$Q"'/boot.pem /repo/'"$Q"'/boot-other.pem /repo/'"$Q"

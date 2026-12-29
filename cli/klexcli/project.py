@@ -49,8 +49,17 @@ class Project:
             subprocess.run(["podman", "pull", self.image], check=True)
         for volume in (self.downloads, self.sstate, self.work):
             if subprocess.run(["podman", "volume", "exists", volume]).returncode:
-                subprocess.run(["podman", "volume", "create", "--uid", str(os.getuid()), "--gid", str(os.getgid()), volume],
-                               check=True, stdout=subprocess.DEVNULL)
+                subprocess.run(["podman", "volume", "create", volume], check=True, stdout=subprocess.DEVNULL)
+                # With the user mapping of kas-container. "volume create --uid" uses another
+                # one if podman runs without root, the build could not write then. The file
+                # is needed because podman resets the owner as long as a volume is empty.
+                r = subprocess.run(["podman", "run", "--rm", "--userns=keep-id", "--user", "root", "-v", volume + ":/volume",
+                                    "--security-opt", "label=disable", "--entrypoint", "sh", self.image, "-c",
+                                    'touch /volume/.klex && chown "$1" /volume /volume/.klex', "sh",
+                                    "%d:%d" % (os.getuid(), os.getgid())])
+                if r.returncode:
+                    subprocess.run(["podman", "volume", "rm", volume], stdout=subprocess.DEVNULL)
+                    raise Abort("Cannot prepare the volume %s" % volume)
 
     def pub_key(self):
         key = self.env.get("KLEX_PUB_KEY", "")
@@ -75,7 +84,7 @@ class Project:
 
     def in_work(self, command, **kwargs):
         """Runs a command with the work volume at /yocto, read-only."""
-        return subprocess.run(["podman", "run", "--rm", "--user", "root", "-v", self.work + ":/yocto:ro",
+        return subprocess.run(["podman", "run", "--rm", "--user", "root", "--security-opt", "label=disable", "-v", self.work + ":/yocto:ro",
                                "--entrypoint", command[0], self.image, *command[1:]], **kwargs)
 
     # --- kas files ------------------------------------------------------------
