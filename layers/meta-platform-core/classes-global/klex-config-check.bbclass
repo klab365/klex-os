@@ -30,6 +30,14 @@ def klex_product_errors(d):
         errors.append("KLEX_UPDATE_CERT is not set (required for prod builds, "
                       "for a dev build include kas/flavour/dev.yml)")
 
+    key = d.getVar("KLEX_BOOT_KEY") or ""
+    if not os.path.isfile(key):
+        errors.append('KLEX_BOOT_KEY = "%s" does not exist' % key)
+    elif d.getVar("KLEX_BUILD_TYPE") == "prod":
+        with open(key) as own, open(d.getVar("KLEX_DEV_BOOT_KEY")) as dev:
+            if own.read().split() == dev.read().split():
+                errors.append("KLEX_BOOT_KEY is not set, prod builds need their own key (the default key is public)")
+
     keys = [k.strip() for k in (d.getVar("KLEX_PUB_KEY") or "").split(";") if k.strip()]
     if not keys:
         errors.append("KLEX_PUB_KEY is not set (public SSH key, put it into .env, see .env.example)")

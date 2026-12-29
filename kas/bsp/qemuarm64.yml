@@ -26,7 +26,10 @@ local_conf_header:
     # Must match CONFIG_ENV_* of U-Boot.
     KLEX_BSP_UBOOT_ENV = "/dev/mtd0 0x4000000 0x40000; /dev/mtd0 0x4040000 0x40000"
     KLEX_BSP_CONSOLE = "ttyAMA0,115200"
-    # Device tree: "firmware" (passed by QEMU) or a file name in /boot of the slot
+    # RAM addresses: where the signed boot image is loaded to and where the kernel runs
+    KLEX_BSP_FIT_ADDR = "0x50000000"
+    KLEX_BSP_KERNEL_ADDR = "0x40400000"
+    # Device tree: "firmware" (passed by QEMU) or a .dtb of the kernel
     KLEX_BSP_FDT = "firmware"
     # Watchdog device, e.g. "/dev/watchdog0". "none" is only allowed in dev builds.
     KLEX_BSP_WATCHDOG = "/dev/watchdog0"

@@ -5,6 +5,7 @@ import re
 import subprocess
 
 MIB = 1024 * 1024
+BOOT_SIZE = 64 * MIB
 
 
 def run(*cmd):
@@ -32,6 +33,9 @@ class Slot:
         real = self.resolve(name)
         return run("debugfs", "-R", "cat %s" % real, self.path) if real else None
 
+    def has_kernel(self):
+        return b"Image" in run("debugfs", "-R", "ls -p /boot", self.path)
+
     def used(self):
         header = run("dumpe2fs", "-h", self.path).decode(errors="replace")
         value = lambda key: int(re.search(r"^%s:\s+(\d+)" % key, header, re.M).group(1))
@@ -43,6 +47,64 @@ def newest(pattern):
     return max(files, key=os.path.getmtime) if files else None
 
 
+def verity_ok(system, initramfs):
+    """Recalculates the root hash of the partition that is really in the image."""
+    import shutil
+    import tempfile
+    import klex.verity
+    verity = re.search(rb"(\d+) ([0-9a-f]{64}) ([0-9a-f]{64})\n", initramfs)
+    if not verity:
+        return False
+    blocks, root, salt = int(verity[1]), verity[2].decode(), bytes.fromhex(verity[3].decode())
+    with tempfile.NamedTemporaryFile(dir=os.path.dirname(system)) as copy:
+        with open(system, "rb") as f:
+            shutil.copyfileobj(f, copy)
+        copy.flush()
+        with open(system, "rb") as f:
+            original = f.read()
+        os.truncate(copy.name, blocks * klex.verity.BLOCK)
+        if klex.verity.append_tree(copy.name, salt) != (blocks, root):
+            return False
+        # The tree in the image must be identical, too
+        with open(copy.name, "rb") as f:
+            expected = f.read()
+        return original[:len(expected)] == expected
+
+
+def create_slot(d):
+    """system.img with dm-verity and the signed boot.img that belongs to it."""
+    import gzip
+    import hashlib
+    import shutil
+    import klex.fit
+    import klex.verity
+
+    out = d.getVar("KLEX_SLOT_DIR")
+    deploy = d.getVar("DEPLOY_DIR_IMAGE")
+    system = out + "/system.img"
+    shutil.copyfile(d.expand("${IMGDEPLOYDIR}/${IMAGE_NAME}.ext4"), system)
+    salt = hashlib.sha256(d.expand("${KLEX_PRODUCT_ID} ${KLEX_PRODUCT_VERSION} ${MACHINE}").encode()).digest()
+    blocks, root = klex.verity.append_tree(system, salt)
+
+    with open(deploy + "/klex-init", "rb") as f:
+        init = f.read()
+    klex.fit.cpio([("init", 0o100755, init),
+                   ("verity", 0o100444, ("%d %s %s\n" % (blocks, root, salt.hex())).encode())], out + "/initramfs.cpio")
+    with open(d.expand("${DEPLOY_DIR_IMAGE}/${KERNEL_IMAGETYPE}"), "rb") as f:
+        kernel = f.read()
+    with open(out + "/kernel.gz", "wb") as f:
+        f.write(gzip.compress(kernel, 9, mtime=0))
+    fdt = d.getVar("KLEX_BSP_FDT")
+    key = d.getVar("KLEX_BOOT_KEY")
+    arch = "arm64" if d.getVar("TARGET_ARCH") == "aarch64" else "arm"
+    its = klex.fit.its(out + "/kernel.gz", d.getVar("KLEX_BSP_KERNEL_ADDR"), arch, klex.fit.key_bits(key),
+                       out + "/initramfs.cpio", None if fdt == "firmware" else "%s/%s" % (deploy, fdt))
+    klex.fit.sign(its, out + "/fitImage", key, out)
+
+    klex.fit.run("mkdosfs", "-n", "BOOT", "-C", out + "/boot.img", str(BOOT_SIZE // 1024))
+    klex.fit.run("mcopy", "-i", out + "/boot.img", out + "/fitImage", "::/")
+
+
 def check(d):
     import bb
     results = []  # (state, title, detail)
@@ -50,31 +112,37 @@ def check(d):
     def result(ok, title, detail="", warn=False):
         results.append(("ok" if ok else "WARN" if warn else "FAIL", title, detail))
 
-    boot = newest(d.expand("${WORKDIR}/build-wic/*.direct.p1"))
-    system = newest(d.expand("${WORKDIR}/build-wic/*.direct.p2"))
-    if not boot or not system:
-        bb.fatal("klex-os: the image does not have a boot partition (1) and a slot A (2)")
+    config, boot, system = (newest(d.expand("${WORKDIR}/build-wic/*.direct.p%d" % n)) for n in (1, 2, 3))
+    if not (config and boot and system):
+        bb.fatal("klex-os: the image needs the partitions config (1), boot A (2) and system A (3)")
     slot = Slot(system)
 
-    # Boot partition
-    files = run("mdir", "-i", boot, "-b", "-a", "-/", "::/").decode(errors="replace").split()
-    result("::/boot.scr" in files, "boot script in the boot partition")
+    files = run("mdir", "-i", config, "-b", "-a", "-/", "::/").decode(errors="replace").split()
+    files = [f for f in files if not f.endswith("/")]
     result("::/.rugix/bootstrap" in files, "slot B and data are created at the first boot")
-    kernel = d.getVar("KERNEL_IMAGETYPE")
-    stray = any(os.path.basename(f) == kernel for f in files)
-    result(not stray, "no kernel in the boot partition", "it would not be rolled back" if stray else "")
+    result(len(files) == 1, "nothing else in the config partition", " ".join(files) if len(files) != 1 else "")
+
+    # Verified boot: U-Boot contains the key, the boot image is signed with it and
+    # contains the root hash of this system
+    fit = run("mtype", "-i", boot, "::/fitImage")
+    key = d.getVar("KLEX_BOOT_KEY")
+    modulus = run("openssl", "rsa", "-in", key, "-noout", "-modulus").decode().strip().split("=")[-1]
+    with open(d.expand("${DEPLOY_DIR_IMAGE}/u-boot.bin"), "rb") as f:
+        uboot = f.read()
+    result(len(modulus) > 0 and bytes.fromhex(modulus.zfill(len(modulus) + len(modulus) % 2)) in uboot,
+           "U-Boot contains the key of the boot image",
+           "public dev key" if key == d.getVar("KLEX_DEV_BOOT_KEY") else "")
+    with open(d.expand("${KLEX_SLOT_DIR}/initramfs.cpio"), "rb") as f:
+        initramfs = f.read()
+    result(len(fit) > 0 and b"signature-1" in fit and initramfs in fit, "signed boot image with kernel and root hash",
+           "%.1f of %d MiB" % (len(fit) / MIB, BOOT_SIZE // MIB))
+    result(verity_ok(system, initramfs), "system matches the signed root hash")
 
     # Slot
-    data = slot.read("/boot/" + kernel)
-    good = bool(data) and (d.getVar("TARGET_ARCH") != "aarch64" or data[56:60] == b"ARM\x64")
-    result(good, "kernel /boot/%s in the slot" % kernel, "%.1f MiB" % (len(data) / MIB) if data else "missing")
-    fdt = d.getVar("KLEX_BSP_FDT")
-    if fdt != "firmware":
-        data = slot.read("/boot/" + fdt)
-        result(bool(data) and data[:4] == b"\xd0\x0d\xfe\xed", "device tree /boot/%s in the slot" % fdt)
-    for name in ("/usr/bin/rugix-ctrl", "/usr/bin/fw_setenv", "/etc/fw_env.config", "/etc/rugix/system.toml",
-                 "/etc/rugix/bootstrapping.toml", "/etc/rugix/state/klex.toml"):
-        result(slot.resolve(name) is not None, "%s in the slot" % name)
+    result(slot.resolve("/usr/bin/rugix-ctrl") is not None and not slot.has_kernel(), "no second kernel in the system")
+    for name in ("/usr/bin/rugix-ctrl", "/usr/bin/fw_setenv", "/usr/libexec/klex-update-check", "/etc/fw_env.config",
+                 "/etc/rugix/system.toml", "/etc/rugix/bootstrapping.toml", "/etc/rugix/state/klex.toml"):
+        result(slot.resolve(name) is not None, "%s in the system" % name)
 
     # Sizes
     number, unit = re.fullmatch(r"(\d+)([MG])iB", d.getVar("KLEX_SYSTEM_SIZE")).groups()
@@ -112,12 +180,14 @@ def check(d):
         d.expand("  U-Boot env  ${KLEX_BSP_UBOOT_ENV}"),
         "",
         "  Partitions",
-        "    %-16s boot       64 MiB" % (part + "1"),
-        "    %-16s slot A     %d MiB" % (part + "2", limit // MIB),
-        "    %-16s slot B     %d MiB   (created at the first boot)" % (part + "3", limit // MIB),
-        "    %-16s data       rest       (created at the first boot)" % (part + "4"),
+        "    %-16s config     16 MiB" % (part + "1"),
+        "    %-16s boot A     %d MiB   signed kernel" % (part + "2", BOOT_SIZE // MIB),
+        "    %-16s system A   %d MiB" % (part + "3", limit // MIB),
+        "    %-16s boot B     %d MiB   (created at the first boot)" % (part + "4", BOOT_SIZE // MIB),
+        "    %-16s system B   %d MiB   (created at the first boot)" % (part + "5", limit // MIB),
+        "    %-16s data       rest       (created at the first boot)" % (part + "6"),
         "",
-        "  Minimum disk size: %d MiB plus data" % (64 + 2 * limit // MIB + 8),
+        "  Minimum disk size: %d MiB plus data" % ((16 + 2 * BOOT_SIZE // MIB) + 2 * limit // MIB + 8),
         "",
         "  Checks",
     ]

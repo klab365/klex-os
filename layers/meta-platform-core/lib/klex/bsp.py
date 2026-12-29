@@ -2,6 +2,10 @@
 import glob
 import re
 
+# decimal, writable: the only variables that are read from the stored environment.
+# bootargs is always set before it is used.
+UBOOT_ENV_FLAGS = "rugix_bootpart:dw,rugix_boot_spare:dw,bootargs:sw"
+
 RULES = {
     "KLEX_BSP_BOOT_FLOW": (r"uboot", "supported: uboot"),
     "KLEX_BSP_DISK": (r"[a-z]+[a-z0-9]*", "disk as named by Linux without /dev, e.g. mmcblk0 or vda"),
@@ -9,6 +13,8 @@ RULES = {
     "KLEX_BSP_UBOOT_ENV": (r"/dev/\S+ 0x[0-9a-fA-F]+ 0x[0-9a-fA-F]+( 0x[0-9a-fA-F]+)?(; */dev/\S+ 0x[0-9a-fA-F]+ 0x[0-9a-fA-F]+( 0x[0-9a-fA-F]+)?)?",
                            "device, offset and size, e.g. /dev/mmcblk0 0x100000 0x20000"),
     "KLEX_BSP_CONSOLE": (r"tty\w+(,\d+\w*)?", "e.g. ttyS0,115200"),
+    "KLEX_BSP_FIT_ADDR": (r"0x[0-9a-fA-F]+", "RAM address for the boot image"),
+    "KLEX_BSP_KERNEL_ADDR": (r"0x[0-9a-fA-F]+", "RAM address of the kernel"),
     "KLEX_BSP_FDT": (r"firmware|[\w.+-]+\.dtb", "firmware or a .dtb file name"),
     "KLEX_BSP_WATCHDOG": (r"none|/dev/watchdog\d*", "/dev/watchdog0 or none"),
 }
@@ -23,6 +29,50 @@ def can_uboot(d):
 # Every boot flow checks whether the board is able to do it. The functions return
 # the reason if it is not. A new boot flow is added here.
 BOOT_FLOWS = {"uboot": can_uboot}
+
+
+def boot_command(d, template):
+    """The boot script as one line for CONFIG_BOOTCOMMAND."""
+    fit = d.getVar("KLEX_BSP_FIT_ADDR")
+    # The initramfs is always taken from the signed image
+    bootm = "bootm %s" % fit
+    if d.getVar("KLEX_BSP_FDT") == "firmware":
+        bootm = "bootm %s %s ${fdt_addr}" % (fit, fit)
+    for key, value in {
+        "INIT": d.getVar("KLEX_BSP_UBOOT_INIT"),
+        "PART": d.getVar("KLEX_BSP_PART"),
+        "DISK": d.getVar("KLEX_BSP_UBOOT_DISK"),
+        "CONSOLE": d.getVar("KLEX_BSP_CONSOLE"),
+        "ARGS": d.getVar("KLEX_BSP_KERNEL_ARGS"),
+        "WATCHDOG": d.getVar("KLEX_BSP_UBOOT_WATCHDOG"),
+        "FITADDR": fit,
+        "BOOTM": bootm,
+    }.items():
+        template = template.replace("@@%s@@" % key, " ".join((value or "").split()))
+    line = ""
+    for part in (p.strip() for p in template.splitlines()):
+        if part and not part.startswith("#"):
+            line += part + (" " if part.endswith("then") or part == "else" else "; ")
+    return line.strip()
+
+
+def uboot_config(d, script):
+    options = [
+        "CONFIG_USE_BOOTCOMMAND=y",
+        'CONFIG_BOOTCOMMAND="%s"' % script.replace("\\", "\\\\").replace('"', '\\"'),
+        "CONFIG_FIT=y",
+        "CONFIG_FIT_SIGNATURE=y",
+        "CONFIG_CMD_BOOTM=y",
+        "# CONFIG_LEGACY_IMAGE_FORMAT is not set",
+        "CONFIG_ENV_WRITEABLE_LIST=y",
+    ]
+    if d.getVar("KLEX_BUILD_TYPE") == "prod":
+        # No way to the prompt: no waiting for a key, and no Ctrl-C while the boot
+        # script runs (only blocked together with AUTOBOOT_KEYED)
+        options += ["CONFIG_BOOTDELAY=-2", "CONFIG_AUTOBOOT_KEYED=y", "# CONFIG_AUTOBOOT_KEYED_CTRLC is not set"]
+    else:
+        options += ["CONFIG_BOOTDELAY=2"]
+    return "\n".join(options) + "\n"
 
 
 def config_errors(d):
@@ -93,10 +143,14 @@ def fail(d, what, errors):
 def check_kernel(d):
     import bb
     required = {
-        "EXT4_FS": "slots and data partition",
-        "VFAT_FS": "boot partition",
-        "NLS_CODEPAGE_437": "boot partition",
-        "NLS_ISO8859_1": "boot partition",
+        "EXT4_FS": "system and data partition",
+        "BLK_DEV_DM": "verified system",
+        "DM_VERITY": "verified system",
+        "CRYPTO_SHA256": "verified system",
+        "BLK_DEV_INITRD": "verified system",
+        "VFAT_FS": "config partition",
+        "NLS_CODEPAGE_437": "config partition",
+        "NLS_ISO8859_1": "config partition",
         "EFI_PARTITION": "GPT partition table",
         "DEVTMPFS": "device files",
         "TMPFS": "read-only rootfs",
@@ -116,7 +170,7 @@ def check_kernel(d):
     if not configs:
         bb.warn("klex-os: no kernel configuration found, cannot check it")
     for config in configs.values():
-        # There is no initramfs, so modules are too late
+        # The initramfs has no modules
         fail(d, "kernel", ["CONFIG_%s=y is missing, needed for: %s%s"
                            % (o, why, " (is a module)" if config.get(o) == "m" else "")
                            for o, why in required.items() if config.get(o) != "y"])
@@ -128,16 +182,17 @@ def check_kernel(d):
 
 def check_uboot(d):
     import bb
-    boot = "CMD_BOOTI" if d.getVar("TARGET_ARCH") == "aarch64" else "CMD_BOOTZ"
     required = {
-        boot: "start the kernel",
+        "FIT_SIGNATURE": "verify the boot image",
+        "CMD_BOOTM": "start the kernel",
         "CMD_SAVEENV": "remember the slot",
-        "CMD_FS_GENERIC": "load the kernel from the slot",
-        "CMD_EXT4": "load the kernel from the slot",
-        "CMD_FAT": "read the boot script",
-        "CMD_SOURCE": "run the boot script",
+        "ENV_WRITEABLE_LIST": "ignore changed boot commands in the environment",
+        "CMD_FS_GENERIC": "load the boot image",
+        "CMD_FAT": "load the boot image",
         "HUSH_PARSER": "conditions in the boot script",
     }
+    if d.getVar("KLEX_BUILD_TYPE") == "prod":
+        required["AUTOBOOT_KEYED"] = "block Ctrl-C while booting"
     envs = [e.split() for e in d.getVar("KLEX_BSP_UBOOT_ENV").split(";")]
 
     configs = read_config(d)
@@ -146,6 +201,12 @@ def check_uboot(d):
     for config in configs.values():
         errors = ["CONFIG_%s=y is missing, needed to: %s" % (o, why)
                   for o, why in required.items() if config.get(o) != "y"]
+        if config.get("LEGACY_IMAGE_FORMAT") == "y":
+            errors.append("CONFIG_LEGACY_IMAGE_FORMAT must be off, these images have no signature")
+        if "klex-os: booting slot" not in config.get("BOOTCOMMAND", ""):
+            errors.append("CONFIG_BOOTCOMMAND is not the boot script of klex-os")
+        if d.getVar("KLEX_BUILD_TYPE") == "prod" and config.get("BOOTDELAY") != "-2":
+            errors.append("CONFIG_BOOTDELAY must be -2 in prod builds, else the boot can be interrupted")
         if not any(k.startswith("ENV_IS_IN_") and v == "y" for k, v in config.items()):
             errors.append("the environment is not stored anywhere (CONFIG_ENV_IS_IN_*), the slot would be forgotten")
         pairs = [("ENV_SIZE", config.get("ENV_SIZE"), envs[0][2]),

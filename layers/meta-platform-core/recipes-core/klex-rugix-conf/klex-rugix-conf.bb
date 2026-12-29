@@ -2,7 +2,7 @@ SUMMARY = "Rugix configuration that is identical on all boards"
 LICENSE = "MIT"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
 
-SRC_URI = "file://klex-boot-confirm.sh file://klex-boot-confirm.service file://klex.toml"
+SRC_URI = "file://klex-boot-confirm.sh file://klex-boot-confirm.service file://klex.toml file://klex-update-check.sh"
 S = "${UNPACKDIR}"
 
 inherit allarch systemd
@@ -25,6 +25,7 @@ do_install() {
         printf '[signatures]\nroots = ["${sysconfdir}/rugix/update-root.crt"]\n' > ${D}${sysconfdir}/rugix/ctrl.toml
     fi
 
+    install -m 0755 ${S}/klex-update-check.sh ${D}${libexecdir}/klex-update-check
     install -m 0755 ${S}/klex-boot-confirm.sh ${D}${libexecdir}/klex-boot-confirm
     sed 's#@LIBEXECDIR@#${libexecdir}#' ${S}/klex-boot-confirm.service > ${D}${systemd_system_unitdir}/klex-boot-confirm.service
 }

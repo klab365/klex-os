@@ -23,5 +23,4 @@ do_install() {
 
 FILES:${PN} += "${systemd_unitdir}/system.conf.d"
 
-RDEPENDS:${PN} = "e2fsprogs-mke2fs kernel-image u-boot-default-env u-boot-fw-utils util-linux-sfdisk"
-RDEPENDS:${PN} += "${@'' if d.getVar('KLEX_BSP_FDT') == 'firmware' else 'kernel-devicetree'}"
+RDEPENDS:${PN} = "e2fsprogs-mke2fs u-boot-default-env u-boot-fw-utils util-linux-sfdisk"
