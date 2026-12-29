@@ -19,7 +19,6 @@ Always call it through `mise run kas`, which passes the named volumes via `--run
 ## Key commands
 
 ```bash
-mise run setup          # pull image, create volumes (idempotent, runs automatically)
 mise run cache:check    # verify volumes are writable and case-sensitive
 mise run cache:info     # disk usage of the volumes
 mise run kas <args>     # run kas-container, e.g. mise run kas build kas/base.yml:kas/bsp/<board>.yml

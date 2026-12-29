@@ -21,13 +21,6 @@ KLEX_VOL_DOWNLOADS = "klex-os-downloads" # DL_DIR,       /cache/downloads
 KLEX_VOL_SSTATE    = "klex-os-sstate"    # SSTATE_DIR,   /cache/sstate
 KLEX_VOL_WORK      = "klex-os-work"      # KAS_WORK_DIR, /yocto (layers + build)
 
-[hooks]
-postinstall = "mise run setup"
-
-[tasks.setup]
-description = "Pull the kas image and create the podman volumes (idempotent)"
-run = "./klex setup"
-
 [tasks.kas]
 description = "Run kas-container with the podman volumes, e.g. mise run kas shell <config>"
 raw = true
@@ -44,16 +37,14 @@ run = "python3 -B -m unittest discover -s tests -p 'test_*.py'"
 
 [tasks."test:qemu"]
 description = "Build the example as prod, then test update and fallback in QEMU"
-depends = ["setup"]
 run = "tests/qemu.sh"
 
 [tasks."cache:check"]
 description = "Verify that all volumes are writable and case-sensitive"
-depends = ["setup"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-kas-container --version
+./klex kas --version # also creates the volumes
 for vol in "$KLEX_VOL_DOWNLOADS" "$KLEX_VOL_SSTATE" "$KLEX_VOL_WORK"; do
   podman run --rm --user "$(id -u):$(id -g)" -v "$vol:/vol" --entrypoint sh "$KAS_CONTAINER_IMAGE" -euc '
     touch /vol/.klex-probe
@@ -65,7 +56,6 @@ done
 
 [tasks."cache:info"]
 description = "Show the disk usage of the volumes"
-depends = ["setup"]
 run = '''
 #!/usr/bin/env bash
 podman run --rm --user root --workdir /v --entrypoint du \
