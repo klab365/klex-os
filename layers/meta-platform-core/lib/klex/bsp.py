@@ -156,6 +156,15 @@ def check_kernel(d):
         "TMPFS": "read-only rootfs",
         "CGROUPS": "systemd",
     }
+    hardening = ["RANDOMIZE_BASE", "FORTIFY_SOURCE", "HARDENED_USERCOPY", "SLAB_FREELIST_RANDOM", "SLAB_FREELIST_HARDENED",
+                 "INIT_ON_ALLOC_DEFAULT_ON", "SECURITY_YAMA", "STRICT_DEVMEM", "PANIC_ON_OOPS"]
+    forbidden = []
+    if d.getVar("KLEX_BUILD_TYPE") == "prod":
+        hardening.append("LOCK_DOWN_KERNEL_FORCE_INTEGRITY")
+        forbidden = ["DEVMEM", "KEXEC", "PROC_KCORE", "MAGIC_SYSRQ"]
+        hardening.remove("STRICT_DEVMEM")
+    required.update({o: "hardening" for o in hardening})
+    required.update({o: "firewall" for o in ("NF_TABLES", "NF_TABLES_INET", "NF_CONNTRACK", "NFT_CT", "NFT_LIMIT")})
     drivers = {"vd": "VIRTIO_BLK", "mmcblk": "MMC_BLOCK", "sd": "BLK_DEV_SD", "nvme": "BLK_DEV_NVME"}
     disk = d.getVar("KLEX_BSP_DISK")
     for prefix, option in drivers.items():
@@ -174,6 +183,7 @@ def check_kernel(d):
         fail(d, "kernel", ["CONFIG_%s=y is missing, needed for: %s%s"
                            % (o, why, " (is a module)" if config.get(o) == "m" else "")
                            for o, why in required.items() if config.get(o) != "y"])
+        fail(d, "kernel", ["CONFIG_%s must be off in prod builds" % o for o in forbidden if config.get(o)])
         drivers = [o for o, v in config.items() if v == "y" and o != "SOFT_WATCHDOG"
                    and re.search(r"(_WDT|_WATCHDOG)$", o)]
         if d.getVar("KLEX_BSP_WATCHDOG") != "none" and not drivers:

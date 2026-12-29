@@ -141,7 +141,7 @@ def check(d):
     # Slot
     result(slot.resolve("/usr/bin/rugix-ctrl") is not None and not slot.has_kernel(), "no second kernel in the system")
     for name in ("/usr/bin/rugix-ctrl", "/usr/bin/fw_setenv", "/usr/libexec/klex-update-check", "/etc/fw_env.config",
-                 "/etc/rugix/system.toml", "/etc/rugix/bootstrapping.toml", "/etc/rugix/state/klex.toml"):
+                 "/etc/klex/firewall.nft", "/usr/lib/sysctl.d/90-klex.conf", "/etc/rugix/system.toml", "/etc/rugix/bootstrapping.toml", "/etc/rugix/state/klex.toml"):
         result(slot.resolve(name) is not None, "%s in the system" % name)
 
     # Sizes

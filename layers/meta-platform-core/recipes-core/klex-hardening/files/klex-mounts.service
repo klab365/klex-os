@@ -1,0 +1,19 @@
+[Unit]
+Description=Restrict the writable file systems
+DefaultDependencies=no
+RequiresMountsFor=/data /var/log
+Before=local-fs.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# No programs, devices or setuid files on the data partition. State of Rugix must
+# stay executable, apps can contain programs.
+ExecStart=/bin/mount -o remount,bind,nosuid,nodev,noexec /data
+ExecStart=/bin/mount -o remount,bind,nosuid,nodev,noexec /var/log
+ExecStart=/bin/mount -o remount,bind,nosuid,nodev /run/rugix/state
+ExecStart=/bin/mount -o remount,bind,nosuid,nodev /run/rugix/mounts/data
+
+[Install]
+WantedBy=local-fs.target

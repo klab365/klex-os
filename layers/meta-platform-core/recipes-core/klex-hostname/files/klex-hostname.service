@@ -11,6 +11,8 @@ Before=shutdown.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_OVERRIDE
+NoNewPrivileges=yes
 ExecStart=@LIBEXECDIR@/klex-hostname
 
 [Install]
