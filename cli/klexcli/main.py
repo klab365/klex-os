@@ -2,7 +2,7 @@ import argparse
 import subprocess
 import sys
 
-from . import build, provision
+from . import build, keys, provision, release
 from .project import Project
 from .ui import Abort, choose, interactive
 
@@ -14,6 +14,13 @@ def parser():
     c = sub.add_parser("build", help="build the images, result in build/images")
     c.add_argument("config", nargs="?", help="kas file of the product, asks if there are several")
     c.add_argument("-v", "--verbose", action="store_true", help="show the complete output")
+    c = sub.add_parser("release", help="prod build with signed update, result in build/releases")
+    c.add_argument("config", nargs="?", help="kas file of the product, asks if there are several")
+    c.add_argument("--allow-dirty", action="store_true", help="do not ask if there are uncommitted changes")
+    c.add_argument("-v", "--verbose", action="store_true", help="show the complete output")
+    c = sub.add_parser("keys", help="create the keys of a product or check them")
+    c.add_argument("config", nargs="?", help="kas file of the product, asks if there are several")
+    c.add_argument("--renew", action="store_true", help="new certificate for signing updates, devices accept it")
     c = sub.add_parser("provision", help="load an image onto a device")
     c.add_argument("config", nargs="?", help="kas file of the product, asks if there are several")
     c.add_argument("--image", choices=("dev", "prod"), help="which build")
@@ -34,9 +41,14 @@ def main(argv=None):
             if not interactive():
                 p.print_help()
                 return 2
-            args = p.parse_args([choose("What do you want to do?", [("build", "Build"), ("provision", "Load a device")], "a command")])
+            args = p.parse_args([choose("What do you want to do?", [("build", "Build"), ("provision", "Load a device"),
+                                       ("release", "Make a release"), ("keys", "Create or check keys")], "a command")])
         if args.command == "build":
             build.build(project, project.config(args.config), args.verbose)
+        elif args.command == "release":
+            release.release(project, project.config(args.config), args.allow_dirty, args.verbose)
+        elif args.command == "keys":
+            keys.show(project, project.config(args.config), args.renew)
         elif args.command == "provision":
             provision.provision(project, project.config(args.config), args.image, args.device, args.yes)
         elif args.command == "kas":

@@ -9,9 +9,8 @@ url = "https://raw.githubusercontent.com/siemens/kas/{{ version }}/kas-container
 bin = "kas-container"
 
 [env]
-# KLEX_PUB_KEY, see .env.example
-_.file = ".env"
-
+# .env is read by klex. Do not load it here: mise would set it again for every tool
+# and replace what klex has resolved from 1Password.
 KAS_CONTAINER_ENGINE = "podman"
 # Keep the tag in sync with the kas-container version above
 KAS_CONTAINER_IMAGE = "ghcr.io/siemens/kas/kas:5.2"

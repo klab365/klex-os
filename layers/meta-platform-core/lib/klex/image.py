@@ -119,8 +119,11 @@ def write_info(d):
     with open(wic, "rb") as f:
         for block in iter(lambda: f.read(MIB), b""):
             h.update(block)
-    files = {"image.wic": link + ".wic", "update.rugixb": link + ".rugixb", "update.rugixb.hash": link + ".rugixb.hash",
-             "board-report.txt": link + ".board-report.txt"}
+    files = {"image.wic": link + ".wic", "update.unsigned.rugixb": link + ".rugixb",
+             "update.unsigned.rugixb.hash": link + ".rugixb.hash", "board-report.txt": link + ".board-report.txt",
+             "sbom.spdx.json": link + ".spdx.json", "rugix-bundler": link + ".rugix-bundler"}
+    # klex release signs with it. It is a static program and runs in the kas container.
+    shutil.copyfile(d.expand("${STAGING_BINDIR_NATIVE}/rugix-bundler"), "%s/%s.rugix-bundler" % (out, link))
     if d.getVar("KLEX_BSP_PROVISION"):
         files["provision.py"] = link + ".provision.py"
         shutil.copyfile(d.getVar("KLEX_BSP_PROVISION"), "%s/%s.provision.py" % (out, link))

@@ -9,6 +9,7 @@ import klex.fit as fit  # noqa: E402
 
 slot, key, other, out = sys.argv[1:]
 LOAD = "0x40400000"
+BITS = fit.key_bits(key)
 
 
 def image(name, its, sign_key):
@@ -25,7 +26,7 @@ def image(name, its, sign_key):
     fit.run("mcopy", "-o", "-i", target, work + "/fitImage", "::/fitImage")
 
 
-good = fit.its(slot + "/kernel.gz", LOAD, "arm64", 2048, slot + "/initramfs.cpio")
+good = fit.its(slot + "/kernel.gz", LOAD, "arm64", BITS, slot + "/initramfs.cpio")
 image("wrong-key", good, other)
 start = good.index("            signature-1 {")
 image("unsigned", good[:start] + good[good.index("};", start) + 2:], None)
@@ -34,4 +35,4 @@ image("unsigned", good[:start] + good[good.index("};", start) + 2:], None)
 with open("/tmp/frozen-kernel", "wb") as f:
     f.write((b"\x00\x00\x00\x14" + bytes(12) + (4096).to_bytes(8, "little") + (0xa).to_bytes(8, "little")
              + bytes(24) + b"ARM\x64").ljust(4096, b"\0"))
-image("frozen", fit.its("/tmp/frozen-kernel", LOAD, "arm64", 2048, slot + "/initramfs.cpio"), key)
+image("frozen", fit.its("/tmp/frozen-kernel", LOAD, "arm64", BITS, slot + "/initramfs.cpio"), key)

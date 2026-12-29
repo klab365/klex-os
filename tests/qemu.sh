@@ -55,8 +55,8 @@ for ca in platform other; do
 done
 [ -f "$Q/ssh" ] || ssh-keygen -q -t ed25519 -N '' -C klex-test -f "$Q/ssh"
 
-[ -f "$Q/boot.pem" ] || openssl genrsa -out "$Q/boot.pem" 2048 2>/dev/null
-[ -f "$Q/boot-other.pem" ] || openssl genrsa -out "$Q/boot-other.pem" 2048 2>/dev/null
+[ -f "$Q/boot.pem" ] || openssl genrsa -out "$Q/boot.pem" 4096 2>/dev/null
+[ -f "$Q/boot-other.pem" ] || openssl genrsa -out "$Q/boot-other.pem" 4096 2>/dev/null
 
 for v in 0.1.0 0.2.0; do
   step "Prod build $v"
@@ -120,7 +120,7 @@ while time.time() < end:
 PY
 wait_reboot none
 check "U-Boot cannot be interrupted" 0 "$(grep -ac '^=> ' "$Q/serial.log" || true)"
-check "boot image was verified" ok "$(grep -aq 'sha256,rsa2048:klex-boot+ OK' "$Q/serial.log" && echo ok)"
+check "boot image was verified" ok "$(grep -aq 'sha256,rsa4096:klex-boot+ OK' "$Q/serial.log" && echo ok)"
 check "version" 0.1.0 "$(version)"
 check "active and confirmed slot" aa "$(groups)"
 check "rootfs is read-only" ro "$(dev 'grep " / " /proc/mounts | cut -d" " -f4 | cut -d, -f1')"

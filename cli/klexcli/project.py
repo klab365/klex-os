@@ -72,14 +72,14 @@ class Project:
             key = r.stdout.strip()
         return key
 
-    def kas_command(self, args):
+    def kas_command(self, args, extra=()):
         """kas-container only takes host directories for the caches, the volumes replace them.
         It appends the runtime args last, so -e KAS_WORK_DIR overrides its default."""
         env = {k: v for k, v in self.env.items() if k not in ("DL_DIR", "SSTATE_DIR", "KAS_WORK_DIR", "KAS_BUILD_DIR")}
         env.update(KLEX_PUB_KEY=self.pub_key(), KAS_CONTAINER_ENGINE="podman", KAS_CONTAINER_IMAGE=self.image)
         runtime = ["--pids-limit", "-1", "-e", "KLEX_PUB_KEY", "-e", "KAS_WORK_DIR=/yocto",
                    "-e", "DL_DIR=/cache/downloads", "-e", "SSTATE_DIR=/cache/sstate",
-                   "-v", self.work + ":/yocto", "-v", self.downloads + ":/cache/downloads", "-v", self.sstate + ":/cache/sstate"]
+                   "-v", self.work + ":/yocto", "-v", self.downloads + ":/cache/downloads", "-v", self.sstate + ":/cache/sstate", *extra]
         return ["kas-container", "--runtime-args", " ".join(runtime), *args], env
 
     def in_work(self, command, **kwargs):
@@ -130,4 +130,5 @@ class Project:
             return found[-1] if found else default
         return {"machine": data.get("machine", ""), "product_id": value("KLEX_PRODUCT_ID"),
                 "product_name": value("KLEX_PRODUCT_NAME"), "version": value("KLEX_PRODUCT_VERSION"),
-                "build_type": value("KLEX_BUILD_TYPE", "prod")}
+                "build_type": value("KLEX_BUILD_TYPE", "prod"),
+                "custom_keys": bool(value("KLEX_BOOT_KEY") or value("KLEX_UPDATE_CERT"))}

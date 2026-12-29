@@ -8,6 +8,7 @@ import sys
 import tarfile
 import tempfile
 
+from .keys import Keys
 from .ui import Abort, color, ok
 
 
@@ -15,8 +16,8 @@ def _strip(line):
     return re.sub(r"^\S+ \S+ - (INFO|ERROR|WARNING) +- ", "", line.rstrip("\n"))
 
 
-def run_kas(project, config, verbose):
-    command, env = project.kas_command(["build", config])
+def run_kas(project, config, verbose, extra=()):
+    command, env = project.kas_command(["build", config], extra)
     if verbose or not sys.stdout.isatty():
         if subprocess.run(command, env=env, cwd=project.root).returncode:
             raise Abort("The build of %s failed." % config)
@@ -94,6 +95,13 @@ def build(project, config, verbose=False):
     project.setup()
     info = project.describe(config)
     print("%s %s, board %s, %s" % (color("1", info["product_name"] or config), info["version"], info["machine"], info["build_type"]))
-    run_kas(project, config, verbose)
-    for path in export(project, info):
+    extra = ()
+    if info["build_type"] == "prod" and not info["custom_keys"]:
+        keys = Keys(project, config, info["product_id"], info["product_name"])
+        keys.ensure()
+        extra = keys.build_args()
+    run_kas(project, config, verbose, extra)
+    images = export(project, info)
+    for path in images:
         ok("image: %s" % os.path.relpath(path, project.root))
+    return images

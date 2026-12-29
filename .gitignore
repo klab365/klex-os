@@ -11,3 +11,6 @@ __pycache__/
 
 # Local settings
 .env
+
+# Everybody creates own keys for the examples. In a product, commit keys/
+examples/*/keys/

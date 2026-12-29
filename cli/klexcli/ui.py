@@ -59,7 +59,7 @@ def choose(question, options, option_name):
         print("\033[%dA" % len(options), end="")
 
 
-def confirm(question):
+def confirm(question, option="--yes"):
     if not interactive():
-        raise Abort("%s Use --yes to confirm." % question)
+        raise Abort("%s Use %s to confirm." % (question, option))
     return input("%s [y/N] " % question).strip().lower() in ("y", "yes", "j", "ja")

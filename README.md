@@ -45,9 +45,9 @@ The build stops immediately if a required variable is missing or invalid.
 | `KLEX_PRODUCT_ID`      | yes        | technical id, `IMAGE_ID` in `/etc/os-release`               |
 | `KLEX_PRODUCT_NAME`    | yes        | display name, also in the login banner                      |
 | `KLEX_PRODUCT_VERSION` | yes        | product version, independent of the klex-os version         |
-| `KLEX_UPDATE_CERT`     | prod only  | path of the certificate for updates     |
+| `KLEX_UPDATE_CERT`     | by `klex`  | path of the certificate for updates     |
 | `KLEX_PUB_KEY`         | yes        | public key for SSH as root, from the environment (`.env`). Several: separated by `;` |
-| `KLEX_BOOT_KEY`        | prod only  | private RSA key (PEM) that signs the boot image             |
+| `KLEX_BOOT_KEY`        | by `klex`  | private RSA key (PEM) that signs the boot image             |
 | `KLEX_BUILD_TYPE`      | no, `prod` | `dev` is set by `kas/flavour/dev.yml`                       |
 | `KLEX_HOSTNAME_PREFIX` | no, id     | the device adds a suffix: `acme-gateway-3f9a2c`             |
 | `KLEX_TIMEZONE`        | no, `UTC`  | time zone                                                   |
@@ -105,8 +105,32 @@ then it runs without questions, for example in CI.
 | Command                      | Does                                                               |
 | ---------------------------- | ------------------------------------------------------------------ |
 | `klex build [config]`        | builds and copies the finished images to `build/images`            |
+| `klex keys [config]`         | creates the keys of a product, later checks them, `--renew`        |
+| `klex release [config]`      | prod build with signed update, result in `build/releases`          |
 | `klex provision [config]`    | loads an image onto a device: `--image`, `--device`, `--yes`       |
 | `klex kas <args>`            | runs `kas-container` with the volumes, e.g. `klex kas shell <config>` |
+
+### Keys and releases
+
+`klex keys` creates the keys of a product once. Prod builds use them automatically,
+nothing has to be set in the kas file.
+
+| Where                              | What                                              |
+| ---------------------------------- | ------------------------------------------------- |
+| `~/.klex/keys/<product id>/`       | private keys, never in git (`KLEX_KEYS_DIR`)      |
+| `keys/` next to the kas file       | public keys, **commit them**                      |
+
+**Save a copy of the private keys, for example in 1Password.** If `boot.pem` is lost,
+delivered devices cannot be updated anymore. klex never replaces existing keys and
+refuses private keys that do not fit to the committed public ones.
+
+- `update-ca.key` is only needed for `klex keys --renew` and can be stored offline.
+- Devices check the certificate of the signer when they install an update. It is valid
+  for two years, klex warns 90 days before. Older releases have to be signed again then.
+
+`klex release` refuses dev builds, uncommitted changes (`--allow-dirty`) and versions
+that were already released. The directory contains the image, the signed update, the
+SBOM and checksums.
 
 `klex provision` takes the board from the kas file. It selects the image, looks for
 devices, asks before it deletes anything, compares the written content and logs every
@@ -123,8 +147,7 @@ started once and confirmed by `klex-boot-confirm` after 30 seconds without faile
 units. In all other cases the next start leads back to the old slot.
 
 `KLEX_UPDATE_CERT` is installed as the trusted root. Bundles must be signed with a
-certificate of this CA. SHA-1 certificates are rejected, so use `-sha256` with the
-`openssl` of macOS.
+certificate of this CA. SHA-1 certificates are rejected.
 
 An update is rejected if it is not signed, made for another product or, in prod
 builds, older than the running version.
@@ -153,13 +176,7 @@ Limits:
 - `/data` is not encrypted.
 - Root can select the other slot, which may contain the previous version.
 
-Create the key once and keep it outside of the repo. Devices only start images
-signed with this key, and it is part of U-Boot, which updates do not replace.
-**If the key is lost, delivered devices cannot be updated anymore.**
-
-```bash
-openssl genrsa -out boot.pem 4096
-```
+The keys are created with `klex keys`, see [Keys and releases](#keys-and-releases).
 
 Dev builds use the public key pair in `layers/meta-platform-core/files/keys`. Prod
 builds refuse it.
