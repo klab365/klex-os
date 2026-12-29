@@ -111,9 +111,9 @@ then it runs without questions, for example in CI.
 devices, asks before it deletes anything, compares the written content and logs every
 device in `build/provision-log.jsonl`. It never writes to internal disks.
 
-The board only implements the access to the device in `provision.sh` of its BSP layer
-(`find`, `write`, `read`), see `cli/klexcli/provision.py` and
-`layers/meta-bsp-qemuarm64/provision.sh`.
+The board only implements the access to the device in `provision.py` of its BSP layer
+(`find`, `write`, `read`). The contract is in `cli/klexcli/board.py` and is
+checked by the build. Example: `layers/meta-bsp-qemuarm64/provision.py`.
 
 ## Updates
 
@@ -186,7 +186,7 @@ A product adds more with files in `/etc/rugix/state`, see `klex.toml` of
      `require recipes-kernel/linux/klex-kernel.inc`
    - the public key (`KLEX_KEY_DTB`) in the control device tree of U-Boot
    - drivers for disk and watchdog, two copies of the U-Boot environment
-   - `provision.sh` and `KLEX_BSP_PROVISION`, so that `klex provision` can load images
+   - `provision.py` and `KLEX_BSP_PROVISION`, so that `klex provision` can load images
 3. Add `examples/<board>/kas.yml` and `dev.yml` and build them. The build stops at
    everything that is missing and says how to fix it.
 

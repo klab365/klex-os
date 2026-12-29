@@ -1,5 +1,8 @@
 min_version = "2026.1.0"
 
+[tools]
+python = "3.14" # for the klex command
+
 [tools."http:kas-container"]
 version = "5.2"
 url = "https://raw.githubusercontent.com/siemens/kas/{{ version }}/kas-container"

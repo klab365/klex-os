@@ -1,15 +1,7 @@
 """klex provision: loads an image onto a device.
 
 klex controls the process, the board only implements the access to the device in
-provision.sh of its BSP layer:
-
-  provision.sh find                 prints the devices, one per line: <id><tab><description>
-  provision.sh write <id> <image>   writes the image to the device
-  provision.sh read <id> <bytes>    prints the first bytes of the device to compare
-                                    them, exit code 3 if the board cannot do it
-
-The script runs in the directory of the image, which also contains the files of
-KLEX_BSP_PROVISION_FILES. KLEX_PROJECT is the directory of the project."""
+provision.py of its BSP layer, see board.py."""
 import datetime
 import hashlib
 import json
@@ -18,6 +10,7 @@ import plistlib
 import subprocess
 import sys
 
+from . import board as boards
 from .ui import Abort, choose, color, confirm, ok
 
 
@@ -77,35 +70,39 @@ def provision(project, config, build_type=None, device=None, yes=False):
     project.setup()
     info = project.describe(config)
     path, image = select_image(project, info, build_type)
-    script = os.path.join(path, "provision.sh")
+    script = os.path.join(path, "provision.py")
     if not os.path.exists(script):
-        raise Abort("The board %s has no provision.sh yet. Set KLEX_BSP_PROVISION in its BSP layer, "
+        raise Abort("The board %s has no provision.py yet. Set KLEX_BSP_PROVISION in its BSP layer, "
                     "example: layers/meta-bsp-qemuarm64" % image["machine"])
-    env = {**project.env, "KLEX_PROJECT": project.root}
+    try:
+        board = boards.load(script)(path, project.root)
+    except boards.BoardError as e:
+        raise Abort("provision.py of the board %s: %s" % (image["machine"], e))
+    try:
+        load_device(project, board, path, image, device, yes)
+    except boards.BoardError as e:
+        raise Abort(str(e))
 
-    def board(*args, **kwargs):
-        return subprocess.run(["bash", script, *args], cwd=path, env=env, **kwargs)
 
-    r = board("find", stdout=subprocess.PIPE, text=True)
-    if r.returncode:
-        raise Abort("The board could not look for devices.")
-    devices = [tuple((line + "\t").split("\t")[:2]) for line in r.stdout.splitlines() if line.strip()]
+def load_device(project, board, path, image, device_id, yes):
+    devices = {d.id: d for d in board.find()}
     if not devices:
         raise Abort("No device found. Is it connected and ready to be loaded?")
-    if device:
-        if device not in [d for d, _ in devices]:
-            raise Abort("%s was not found, available:\n%s" % (device, "\n".join("  %s  %s" % d for d in devices)))
+    if device_id:
+        if device_id not in devices:
+            raise Abort("%s was not found, available:\n%s" % (device_id, listing(devices)))
     else:
         if yes and len(devices) > 1:
-            raise Abort("Several devices found, --yes needs --device:\n%s" % "\n".join("  %s  %s" % d for d in devices))
-        device = choose("Which device?", [(d, "%s  %s" % (text, d)) for d, text in devices], "--device")
-    check_disk(device)
+            raise Abort("Several devices found, --yes needs --device:\n%s" % listing(devices))
+        device_id = choose("Which device?", [(d.id, "%s  %s" % (d.description, d.id)) for d in devices.values()], "--device")
+    device = devices[device_id]
+    check_disk(device.id)
 
     print("\n  Board    %s\n  Image    %s %s, %s, %s\n  Device   %s  %s\n" % (
         image["machine"], image["product_name"], image["version"],
         image["build_type"] if image["build_type"] == "prod" else color("33", "dev: open for development, not for customers"),
-        age(image["built"]), dict(devices)[device], device))
-    if not yes and not confirm("Everything on %s will be deleted. Continue?" % device):
+        age(image["built"]), device.description, device.id))
+    if not yes and not confirm("Everything on %s will be deleted. Continue?" % device.id):
         raise Abort("Cancelled.")
 
     wic = os.path.join(path, "image.wic")
@@ -113,29 +110,31 @@ def provision(project, config, build_type=None, device=None, yes=False):
         raise Abort("%s is damaged, build it again" % os.path.relpath(wic, project.root))
     result = "failed"
     try:
-        if board("write", device, wic).returncode:
-            raise Abort("Writing to %s failed." % device)
+        board.write(device, wic)
         ok("written")
         size = os.path.getsize(wic)
-        h, count = hashlib.sha256(), 0
-        with subprocess.Popen(["bash", script, "read", device, str(size)], cwd=path, env=env, stdout=subprocess.PIPE) as p:
-            for block in iter(lambda: p.stdout.read(1024 * 1024), b""):
-                h.update(block)
-                count += len(block)
-        code = p.returncode
-        if code == 3:
+        content = board.read(device, size)
+        if content is None:
             result = "written"
             print("%s the board cannot read back, the content was not compared" % color("33", "!!"))
-        elif code or count != size or h.hexdigest() != image["sha256"]:
-            raise Abort("The content of %s is not the image. Do not use this device." % device)
         else:
+            h, count = hashlib.sha256(), 0
+            for block in content:
+                h.update(block)
+                count += len(block)
+            if count != size or h.hexdigest() != image["sha256"]:
+                raise Abort("The content of %s is not the image. Do not use this device." % device.id)
             result = "verified"
             ok("read back and compared")
     finally:
-        log = {"time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "device": device, "result": result,
+        log = {"time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "device": device.id, "result": result,
                **{k: image[k] for k in ("product_id", "version", "machine", "build_type", "sha256", "klex_os_commit")}}
         with open(os.path.join(project.root, "build", "provision-log.jsonl"), "a") as f:
             f.write(json.dumps(log) + "\n")
+
+
+def listing(devices):
+    return "\n".join("  %s  %s" % (d.id, d.description) for d in devices.values())
 
 
 def sha256(path):

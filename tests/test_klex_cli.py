@@ -12,16 +12,32 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cli"))
 
-from klexcli import main, provision, ui  # noqa: E402
+from klexcli import board, main, provision, ui  # noqa: E402
 from klexcli.project import Project, read_env  # noqa: E402
 
 INFO = {"product_id": "acme", "machine": "board1"}
-# A board with devices as files. BOARD_BREAKS changes a byte after writing.
-SCRIPT = """case "$1" in
-find) printf "$BOARD_DEVICES" ;;
-write) cp "$3" "$KLEX_PROJECT/$2"; [ -z "$BOARD_BREAKS" ] || printf X | dd of="$KLEX_PROJECT/$2" bs=1 seek=5 conv=notrunc 2>/dev/null ;;
-read) [ -z "$BOARD_NO_READ" ] || exit 3; head -c "$3" "$KLEX_PROJECT/$2" ;;
-esac
+BOARD = """
+import os, shutil
+from klexcli.board import Board, Device
+
+class TestBoard(Board):
+    contract = 1
+    devices = %(devices)r
+
+    def path(self, device):
+        return os.path.join(self.project_dir, device.id)
+
+    def find(self):
+        return [Device(*d) for d in self.devices]
+
+    def write(self, device, image):
+        shutil.copyfile(image, self.path(device))
+        if %(breaks)r:
+            with open(self.path(device), "r+b") as f:
+                f.write(b"X")
+
+    def read(self, device, size):
+        return self.read_file(self.path(device), size) if %(reads)r else None
 """
 
 
@@ -32,8 +48,13 @@ class ProvisionTest(unittest.TestCase):
         self.project = Project(self.tmp.name)
         self.project.setup = lambda: None
         self.project.describe = lambda config: INFO
-        self.project.env["BOARD_DEVICES"] = "dev1\\tCard 1\\n"
         self.add_image("prod")
+        self.board()
+
+    def board(self, devices=(("dev1", "Card 1"),), breaks=False, reads=True, text=None):
+        for path, _ in provision.images(self.project):
+            with open(path + "/provision.py", "w") as f:
+                f.write(text or BOARD % {"devices": devices, "breaks": breaks, "reads": reads})
 
     def add_image(self, build_type, **changes):
         path = os.path.join(self.project.images_dir, "acme-1.0.0-board1-" + build_type)
@@ -41,8 +62,6 @@ class ProvisionTest(unittest.TestCase):
         data = b"klex" * 5000
         with open(path + "/image.wic", "wb") as f:
             f.write(data)
-        with open(path + "/provision.sh", "w") as f:
-            f.write(SCRIPT)
         info = {**INFO, "product_name": "ACME", "version": "1.0.0", "build_type": build_type, "klex_os_commit": "abc",
                 "sha256": hashlib.sha256(data).hexdigest(),
                 "built": datetime.datetime.now(datetime.timezone.utc).isoformat(), **changes}
@@ -75,7 +94,7 @@ class ProvisionTest(unittest.TestCase):
         self.assertFalse(self.written())
 
     def test_several_devices_need_a_choice(self):
-        self.project.env["BOARD_DEVICES"] = "dev1\\tCard 1\\ndev2\\tCard 2\\n"
+        self.board([("dev1", "Card 1"), ("dev2", "Card 2")])
         self.refuse("Several devices", yes=True)
         self.assertFalse(self.written() or self.written("dev2"))
         self.run_it(yes=True, device="dev2")
@@ -85,11 +104,12 @@ class ProvisionTest(unittest.TestCase):
         self.refuse("was not found", yes=True, device="other")
 
     def test_no_device(self):
-        self.project.env["BOARD_DEVICES"] = ""
+        self.board([])
         self.refuse("No device", yes=True)
 
     def test_dev_and_prod_need_a_choice(self):
         self.add_image("dev")
+        self.board()
         self.refuse("--image dev or --image prod", yes=True)
         self.assertIn("not for customers", self.run_it(yes=True, build_type="dev"))
         self.assertEqual("dev", self.log()["build_type"])
@@ -100,12 +120,12 @@ class ProvisionTest(unittest.TestCase):
             self.refuse("Build it first", yes=True)
 
     def test_wrong_content_is_found(self):
-        self.project.env["BOARD_BREAKS"] = "1"
+        self.board(breaks=True)
         self.refuse("Do not use this device", yes=True)
         self.assertEqual("failed", self.log()["result"])
 
     def test_board_cannot_read_back(self):
-        self.project.env["BOARD_NO_READ"] = "1"
+        self.board(reads=False)
         self.assertIn("not compared", self.run_it(yes=True))
         self.assertEqual("written", self.log()["result"])
 
@@ -116,8 +136,42 @@ class ProvisionTest(unittest.TestCase):
         self.assertFalse(self.written())
 
     def test_board_without_script(self):
-        os.remove(os.path.join(self.project.images_dir, "acme-1.0.0-board1-prod", "provision.sh"))
-        self.refuse("no provision.sh", yes=True)
+        os.remove(os.path.join(self.project.images_dir, "acme-1.0.0-board1-prod", "provision.py"))
+        self.refuse("no provision.py", yes=True)
+
+
+class ContractTest(unittest.TestCase):
+    GOOD = BOARD % {"devices": [], "breaks": False, "reads": True}
+
+    def load(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "provision.py")
+            with open(path, "w") as f:
+                f.write(text)
+            return board.load(path)
+
+    def test_good_board(self):
+        self.assertEqual("TestBoard", self.load(self.GOOD).__name__)
+
+    def test_real_boards(self):
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "layers")
+        paths = [os.path.join(root, layer, "provision.py") for layer in os.listdir(root)]
+        paths = [p for p in paths if os.path.exists(p)]
+        self.assertTrue(paths)
+        for path in paths:
+            board.load(path)
+
+    def test_mistakes(self):
+        for old, new, message in (
+                ("def write(", "def wite(", r"write\(\) is missing"),
+                ("def find(self)", "def find(self, extra)", r"find\(self, extra\) must have"),
+                ("contract = 1", "contract = 99", "contract 99"),
+                ("contract = 1", "x = 1", "contract = 1 is missing"),
+                ("class TestBoard(Board)", "class TestBoard", "exactly one class"),
+                ("import os", "import does_not_exist, os", "cannot be loaded"),
+                ("def path(", "def path)(", "SyntaxError")):
+            with self.subTest(message), self.assertRaisesRegex(board.BoardError, message):
+                self.load(self.GOOD.replace(old, new))
 
 
 class DiskTest(unittest.TestCase):

@@ -122,8 +122,8 @@ def write_info(d):
     files = {"image.wic": link + ".wic", "update.rugixb": link + ".rugixb", "update.rugixb.hash": link + ".rugixb.hash",
              "board-report.txt": link + ".board-report.txt"}
     if d.getVar("KLEX_BSP_PROVISION"):
-        files["provision.sh"] = link + ".provision.sh"
-        shutil.copyfile(d.getVar("KLEX_BSP_PROVISION"), "%s/%s.provision.sh" % (out, link))
+        files["provision.py"] = link + ".provision.py"
+        shutil.copyfile(d.getVar("KLEX_BSP_PROVISION"), "%s/%s.provision.py" % (out, link))
         files.update({f: f for f in d.getVar("KLEX_BSP_PROVISION_FILES").split()})
     info = {
         "product_id": d.getVar("KLEX_PRODUCT_ID"), "product_name": d.getVar("KLEX_PRODUCT_NAME"),
@@ -209,8 +209,14 @@ def check(d):
     result(";" in d.getVar("KLEX_BSP_UBOOT_ENV"), "redundant U-Boot environment",
            "" if ";" in d.getVar("KLEX_BSP_UBOOT_ENV") else "no, power loss while saving resets it to slot A", warn=True)
 
-    result(bool(d.getVar("KLEX_BSP_PROVISION")), "provision.sh of the board", "" if d.getVar("KLEX_BSP_PROVISION")
-           else "none, klex provision cannot load the image", warn=True)
+    provision = d.getVar("KLEX_BSP_PROVISION")
+    if provision:
+        # In an own process, the code of the board must not influence the build
+        r = subprocess.run(["python3", "-B", "-m", "klexcli.board", provision], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           env={**os.environ, "PYTHONPATH": d.expand("${KLEX_LAYERDIR}/../../cli")})
+        result(r.returncode == 0, "provision.py fulfills the contract", r.stdout.decode(errors="replace").strip())
+    else:
+        result(False, "provision.py of the board", "none, klex provision cannot load the image", warn=True)
 
     part = d.getVar("KLEX_BSP_PART")
     lines = [
