@@ -106,6 +106,39 @@ def create_slot(d):
     klex.fit.run("mcopy", "-i", out + "/boot.img", out + "/fitImage", "::/")
 
 
+def write_info(d):
+    """<image>.klex.json: tells the klex command which files belong to the image."""
+    import datetime
+    import hashlib
+    import json
+    import shutil
+    out = d.getVar("IMGDEPLOYDIR")
+    link = d.getVar("IMAGE_LINK_NAME")
+    wic = os.path.realpath("%s/%s.wic" % (out, link))
+    h = hashlib.sha256()
+    with open(wic, "rb") as f:
+        for block in iter(lambda: f.read(MIB), b""):
+            h.update(block)
+    files = {"image.wic": link + ".wic", "update.rugixb": link + ".rugixb", "update.rugixb.hash": link + ".rugixb.hash",
+             "board-report.txt": link + ".board-report.txt"}
+    if d.getVar("KLEX_BSP_PROVISION"):
+        files["provision.sh"] = link + ".provision.sh"
+        shutil.copyfile(d.getVar("KLEX_BSP_PROVISION"), "%s/%s.provision.sh" % (out, link))
+        files.update({f: f for f in d.getVar("KLEX_BSP_PROVISION_FILES").split()})
+    info = {
+        "product_id": d.getVar("KLEX_PRODUCT_ID"), "product_name": d.getVar("KLEX_PRODUCT_NAME"),
+        "version": d.getVar("KLEX_PRODUCT_VERSION"), "build_type": d.getVar("KLEX_BUILD_TYPE"),
+        "machine": d.getVar("MACHINE"), "klex_os_commit": d.getVar("KLEX_OS_COMMIT"), "sha256": h.hexdigest(),
+        "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "files": files,
+    }
+    with open(d.expand("%s/${IMAGE_NAME}.klex.json" % out), "w") as f:
+        json.dump(info, f)
+    path = "%s/%s.klex.json" % (out, link)
+    if os.path.lexists(path):
+        os.remove(path)
+    os.symlink(d.expand("${IMAGE_NAME}.klex.json"), path)
+
+
 def check(d):
     import bb
     results = []  # (state, title, detail)
@@ -176,6 +209,9 @@ def check(d):
     result(";" in d.getVar("KLEX_BSP_UBOOT_ENV"), "redundant U-Boot environment",
            "" if ";" in d.getVar("KLEX_BSP_UBOOT_ENV") else "no, power loss while saving resets it to slot A", warn=True)
 
+    result(bool(d.getVar("KLEX_BSP_PROVISION")), "provision.sh of the board", "" if d.getVar("KLEX_BSP_PROVISION")
+           else "none, klex provision cannot load the image", warn=True)
+
     part = d.getVar("KLEX_BSP_PART")
     lines = [
         "klex-os board report",
@@ -208,6 +244,8 @@ def check(d):
     if os.path.lexists(link):
         os.remove(link)
     os.symlink(os.path.basename(path), link)
+
+    write_info(d)
 
     bb.plain(report)
     failed = [t for s, t, x in results if s == "FAIL"]

@@ -24,6 +24,9 @@ mise run cache:check    # verify volumes are writable and case-sensitive
 mise run cache:info     # disk usage of the volumes
 mise run kas <args>     # run kas-container, e.g. mise run kas build kas/base.yml:kas/bsp/<board>.yml
 mise run kas shell <config>  # interactive BitBake shell
+./klex build <config>   # build, finished images in build/images
+./klex provision        # load an image onto a device
+mise run test:cli       # tests of the klex command, a few seconds
 mise run qemu           # start the last QEMU dev build with a console
 mise run test:qemu      # prod build + update/fallback tests in QEMU, run after changes to updates or boot
 mise run clean          # delete the work volume, keep downloads and sstate
@@ -61,6 +64,7 @@ flavour, and sets the product variables. See `examples/qemuarm/kas.yml`.
 - `bsp/<board>.yml`: `machine:`, board layers and the `KLEX_BSP_*` values, no includes. Currently only `qemuarm64`.
 - Boot chain: U-Boot verifies `fitImage` (FIT signature), `klex-init` opens the system with dm-verity. Slot images are made in `klex-image.bbclass` and `lib/klex`. Never write into `system.img` afterwards, this breaks the root hash.
 - The base checks, the BSP implements: put hardware specific code into the BSP layer and add a check with a helpful message to `lib/klex`.
+- `cli/` is Python with the standard library only. The board part of provisioning belongs to `provision.sh` of the BSP layer, questions and safety checks to `cli/`.
 - `tests/layers` is only for `test:qemu`, never include it in a product.
 - Boot script, partitions, Rugix and env config are generated from `KLEX_BSP_*` in `meta-platform-core`. Do not copy them into a BSP. The checks are in `lib/klex`.
 - `examples/<board>/kas.yml` is the prod build, `dev.yml` adds the dev flavour.
@@ -80,4 +84,4 @@ Work happens in feature branches. Versions of klex-os are tags (`v<major>.<minor
 ## Adding a new BSP
 
 1. Copy `kas/bsp/qemuarm64.yml` to `kas/bsp/<board>.yml` and fill in the `KLEX_BSP_*` values
-2. Add `examples/<board>/kas.yml` and build with `mise run kas build examples/<board>/dev.yml`
+2. Add `examples/<board>/kas.yml` and build with `./klex build examples/<board>/dev.yml`

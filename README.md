@@ -77,6 +77,7 @@ klex-os/
 ├── layers/
 │   ├── meta-platform-core/     ← distro, image class, updates, board checks
 │   └── meta-bsp-qemuarm64/     ← only what is special about the board
+├── cli/, klex                  ← the klex command
 └── examples/                   ← one example product per board
 ```
 
@@ -87,7 +88,7 @@ Requires `mise` and `podman`.
 ```bash
 mise install
 cp .env.example .env                           # enter KLEX_PUB_KEY, the public SSH key
-mise run kas build examples/qemuarm/dev.yml   # dev build
+./klex build examples/qemuarm/dev.yml         # dev build, result in build/images
 mise run qemu                                 # start it, login as root without password on the console
 mise run test:qemu                            # prod build, tests updates in QEMU
 ```
@@ -95,9 +96,24 @@ mise run test:qemu                            # prod build, tests updates in QEM
 `kas.yml` of the example is the prod build and needs `KLEX_UPDATE_CERT`. Both
 QEMU tasks need `qemu-system-aarch64` on the host (`brew install qemu`). The test uses its own keys in `build/qemu`.
 
-Artifacts are in the podman volume `klex-os-work`, below
-`build/tmp/deploy/images/<machine>/`: `.wic` for flashing, `.rugixb` for updates
-and `.board-report.txt`.
+## The klex command
+
+`./klex` without arguments asks what to do. Everything can also be given as option,
+then it runs without questions, for example in CI.
+
+| Command                      | Does                                                               |
+| ---------------------------- | ------------------------------------------------------------------ |
+| `klex build [config]`        | builds and copies the finished images to `build/images`            |
+| `klex provision [config]`    | loads an image onto a device: `--image`, `--device`, `--yes`       |
+| `klex kas <args>`            | runs `kas-container` with the volumes, e.g. `klex kas shell <config>` |
+
+`klex provision` takes the board from the kas file. It selects the image, looks for
+devices, asks before it deletes anything, compares the written content and logs every
+device in `build/provision-log.jsonl`. It never writes to internal disks.
+
+The board only implements the access to the device in `provision.sh` of its BSP layer
+(`find`, `write`, `read`), see `cli/klexcli/provision.py` and
+`layers/meta-bsp-qemuarm64/provision.sh`.
 
 ## Updates
 
@@ -170,6 +186,7 @@ A product adds more with files in `/etc/rugix/state`, see `klex.toml` of
      `require recipes-kernel/linux/klex-kernel.inc`
    - the public key (`KLEX_KEY_DTB`) in the control device tree of U-Boot
    - drivers for disk and watchdog, two copies of the U-Boot environment
+   - `provision.sh` and `KLEX_BSP_PROVISION`, so that `klex provision` can load images
 3. Add `examples/<board>/kas.yml` and `dev.yml` and build them. The build stops at
    everything that is missing and says how to fix it.
 

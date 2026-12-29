@@ -81,6 +81,7 @@ TOML
 
 # Checks the finished image and writes the board report
 do_klex_check_image[depends] += "e2fsprogs-native:do_populate_sysroot mtools-native:do_populate_sysroot virtual/bootloader:do_deploy"
+do_klex_check_image[file-checksums] += "${@'${KLEX_BSP_PROVISION}:True' if d.getVar('KLEX_BSP_PROVISION') else ''}"
 python do_klex_check_image() {
     import klex.image
     klex.image.check(d)

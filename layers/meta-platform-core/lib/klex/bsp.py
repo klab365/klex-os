@@ -1,5 +1,6 @@
 """Rules for the board values, the kernel and the U-Boot configuration."""
 import glob
+import os
 import re
 
 # decimal, writable: the only variables that are read from the stored environment.
@@ -92,6 +93,9 @@ def config_errors(d):
     if ";" not in (d.getVar("KLEX_BSP_UBOOT_ENV") or "") and d.getVar("KLEX_BUILD_TYPE") == "prod":
         errors.append("KLEX_BSP_UBOOT_ENV needs a second copy in prod builds, a power loss while saving "
                       "would reset the device to slot A")
+    provision = d.getVar("KLEX_BSP_PROVISION") or ""
+    if provision and not os.path.isfile(provision):
+        errors.append('KLEX_BSP_PROVISION = "%s" does not exist' % provision)
     if not re.fullmatch(r"[1-9]\d*[MG]iB", d.getVar("KLEX_SYSTEM_SIZE") or ""):
         errors.append("KLEX_SYSTEM_SIZE must be a size like 512MiB or 1GiB")
     return errors
