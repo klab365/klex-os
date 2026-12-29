@@ -67,6 +67,7 @@ flavour, and sets the product variables. See `examples/qemuarm/kas.yml`.
 - The base checks, the BSP implements: put hardware specific code into the BSP layer and add a check with a helpful message to `lib/klex`.
 - Never print, commit or replace private keys. They are created only by `cli/klexcli/keys.py`.
 - `cli/` is Python with the standard library only. The board part of provisioning belongs to `provision.py` of the BSP layer, questions and safety checks to `cli/`.
+- Software on the device outside of the rootfs belongs into `KLEX_SBOM_RECIPES`, bundled libraries into `CYCLONEDX_EXTRA_BOM_FILES`. Else it is missing in the SBOM.
 - `tests/layers` is only for `test:qemu`, never include it in a product.
 - Boot script, partitions, Rugix and env config are generated from `KLEX_BSP_*` in `meta-platform-core`. Do not copy them into a BSP. The checks are in `lib/klex`.
 - `examples/<board>/kas.yml` is the prod build, `dev.yml` adds the dev flavour.

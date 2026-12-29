@@ -132,6 +132,13 @@ refuses private keys that do not fit to the committed public ones.
 that were already released. The directory contains the image, the signed update, the
 SBOM and checksums.
 
+The SBOM is created by [meta-cyclonedx](https://github.com/iris-GmbH/meta-cyclonedx) with
+every build. `sbom.cdx.json` lists all components in the CycloneDX format, also the kernel,
+U-Boot and the Rust libraries of Rugix. `vex.cdx.json` lists vulnerabilities that are
+fixed by patches or do not apply. Open vulnerabilities are not checked yet. If a recipe
+installs something that contains other software, it adds the list with
+`CYCLONEDX_EXTRA_BOM_FILES`.
+
 `klex provision` takes the board from the kas file. It selects the image, looks for
 devices, asks before it deletes anything, compares the written content and logs every
 device in `build/provision-log.jsonl`. It never writes to internal disks.

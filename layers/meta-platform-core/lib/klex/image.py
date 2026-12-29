@@ -121,7 +121,7 @@ def write_info(d):
             h.update(block)
     files = {"image.wic": link + ".wic", "update.unsigned.rugixb": link + ".rugixb",
              "update.unsigned.rugixb.hash": link + ".rugixb.hash", "board-report.txt": link + ".board-report.txt",
-             "sbom.spdx.json": link + ".spdx.json", "rugix-bundler": link + ".rugix-bundler"}
+             "sbom.cdx.json": link + ".cyclonedx.bom.json", "vex.cdx.json": link + ".cyclonedx.vex.json", "rugix-bundler": link + ".rugix-bundler"}
     # klex release signs with it. It is a static program and runs in the kas container.
     shutil.copyfile(d.expand("${STAGING_BINDIR_NATIVE}/rugix-bundler"), "%s/%s.rugix-bundler" % (out, link))
     if d.getVar("KLEX_BSP_PROVISION"):
@@ -185,6 +185,19 @@ def check(d):
     for name in ("/usr/bin/rugix-ctrl", "/usr/bin/fw_setenv", "/usr/libexec/klex-update-check", "/etc/fw_env.config",
                  "/etc/klex/firewall.nft", "/usr/lib/sysctl.d/90-klex.conf", "/etc/rugix/system.toml", "/etc/rugix/bootstrapping.toml", "/etc/rugix/state/klex.toml"):
         result(slot.resolve(name) is not None, "%s in the system" % name)
+
+    # SBOM: the parts outside of the rootfs are easily forgotten
+    import json
+    components = []
+    # The directory contains the file and a link to it
+    for path in {os.path.realpath(p) for p in glob.glob(d.expand("${CYCLONEDX_TMP_EXPORT_DIR}/*.bom.json"))}:
+        with open(path) as f:
+            components += json.load(f).get("components", [])
+    purls = [c.get("purl") or "" for c in components]
+    recipes = [d.getVar("PREFERRED_PROVIDER_" + r) or r for r in d.getVar("KLEX_SBOM_RECIPES").split()] + ["rugix-ctrl"]
+    missing = [r for r in recipes if not any(re.match(r"pkg:yocto/([^@?]*/)?%s@" % re.escape(r), p) for p in purls)]
+    result(bool(components) and not missing, "SBOM with kernel, U-Boot and klex-init",
+           "missing: " + ", ".join(missing) if missing else "%d components" % len(components))
 
     # Sizes
     number, unit = re.fullmatch(r"(\d+)([MG])iB", d.getVar("KLEX_SYSTEM_SIZE")).groups()
