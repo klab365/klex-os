@@ -1,0 +1,12 @@
+# Everything that survives reboots and updates. The rest of the system is read-only
+# or volatile. Products add their own files next to this one.
+
+[[persist]]
+directory = "/data"
+
+[[persist]]
+directory = "/var/log"
+
+# Identity of the device, used for DHCP and the journal
+[[persist]]
+file = "/etc/machine-id"

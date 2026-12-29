@@ -1,0 +1,165 @@
+"""Rules for the board values, the kernel and the U-Boot configuration."""
+import glob
+import re
+
+RULES = {
+    "KLEX_BSP_BOOT_FLOW": (r"uboot", "supported: uboot"),
+    "KLEX_BSP_DISK": (r"[a-z]+[a-z0-9]*", "disk as named by Linux without /dev, e.g. mmcblk0 or vda"),
+    "KLEX_BSP_UBOOT_DISK": (r"[a-z]+ \d+", "disk as named by U-Boot, e.g. mmc 0"),
+    "KLEX_BSP_UBOOT_ENV": (r"/dev/\S+ 0x[0-9a-fA-F]+ 0x[0-9a-fA-F]+( 0x[0-9a-fA-F]+)?(; */dev/\S+ 0x[0-9a-fA-F]+ 0x[0-9a-fA-F]+( 0x[0-9a-fA-F]+)?)?",
+                           "device, offset and size, e.g. /dev/mmcblk0 0x100000 0x20000"),
+    "KLEX_BSP_CONSOLE": (r"tty\w+(,\d+\w*)?", "e.g. ttyS0,115200"),
+    "KLEX_BSP_FDT": (r"firmware|[\w.+-]+\.dtb", "firmware or a .dtb file name"),
+    "KLEX_BSP_WATCHDOG": (r"none|/dev/watchdog\d*", "/dev/watchdog0 or none"),
+}
+
+
+def can_uboot(d):
+    if not (d.getVar("UBOOT_MACHINE") or d.getVar("UBOOT_CONFIG")):
+        return "the machine has no U-Boot configuration (UBOOT_MACHINE or UBOOT_CONFIG)"
+    # What this U-Boot can do is checked by check_uboot() before it is compiled
+
+
+# Every boot flow checks whether the board is able to do it. The functions return
+# the reason if it is not. A new boot flow is added here.
+BOOT_FLOWS = {"uboot": can_uboot}
+
+
+def config_errors(d):
+    errors = []
+    for var, (pattern, hint) in RULES.items():
+        value = d.getVar(var) or ""
+        if not value:
+            errors.append("%s is not set (%s)" % (var, hint))
+        elif not re.fullmatch(pattern, value):
+            errors.append('%s = "%s" is invalid (%s)' % (var, value, hint))
+    flow = d.getVar("KLEX_BSP_BOOT_FLOW")
+    reason = BOOT_FLOWS[flow](d) if flow in BOOT_FLOWS else None
+    if reason:
+        errors.append('KLEX_BSP_BOOT_FLOW = "%s" is not possible on %s: %s' % (flow, d.getVar("MACHINE"), reason))
+    if d.getVar("KLEX_BSP_WATCHDOG") == "none" and d.getVar("KLEX_BUILD_TYPE") == "prod":
+        errors.append("KLEX_BSP_WATCHDOG = \"none\" is only allowed in dev builds, a frozen device would stay frozen")
+    if ";" not in (d.getVar("KLEX_BSP_UBOOT_ENV") or "") and d.getVar("KLEX_BUILD_TYPE") == "prod":
+        errors.append("KLEX_BSP_UBOOT_ENV needs a second copy in prod builds, a power loss while saving "
+                      "would reset the device to slot A")
+    if not re.fullmatch(r"[1-9]\d*[MG]iB", d.getVar("KLEX_SYSTEM_SIZE") or ""):
+        errors.append("KLEX_SYSTEM_SIZE must be a size like 512MiB or 1GiB")
+    return errors
+
+
+def serial_console(d):
+    """KLEX_BSP_CONSOLE in the format of SERIAL_CONSOLES: ttyS0,115200n8 -> 115200;ttyS0"""
+    tty, _, options = (d.getVar("KLEX_BSP_CONSOLE") or "").partition(",")
+    speed = re.match(r"\d+", options)
+    return "%s;%s" % (speed.group(0) if speed else "115200", tty)
+
+
+def platform_commit(d):
+    import oe.buildcfg
+    path = d.getVar("KLEX_LAYERDIR")
+    commit = oe.buildcfg.get_metadata_git_revision(path)
+    return commit[:12] + ("-dirty" if oe.buildcfg.is_layer_modified(path) else "")
+
+
+def parse_config(path):
+    with open(path) as f:
+        return dict(re.findall(r"^CONFIG_(\w+)=(.*)$", f.read(), re.M))
+
+
+def uboot_watchdog(d, config):
+    """How U-Boot starts the watchdog, None if it does not."""
+    drivers = [o for o, v in config.items() if v == "y" and re.match(r"WDT_|\w+_WATCHDOG$", o)
+               and o != "HW_WATCHDOG" and "SANDBOX" not in o]
+    if drivers and all(config.get(o) == "y" for o in ("WDT", "WATCHDOG", "WATCHDOG_AUTOSTART")):
+        return "driver " + ", ".join(drivers)
+    return "commands of the board" if (d.getVar("KLEX_BSP_UBOOT_WATCHDOG") or "").strip() else None
+
+
+def read_config(d):
+    """Options of all .config files in ${B}, U-Boot can build several variants."""
+    configs = {}
+    for path in glob.glob(d.expand("${B}/.config")) + glob.glob(d.expand("${B}/*/.config")):
+        configs[path] = parse_config(path)
+    return configs
+
+
+def fail(d, what, errors):
+    import bb
+    if errors:
+        bb.fatal("klex-os: the %s configuration of %s is not suitable:\n  - %s"
+                 % (what, d.getVar("MACHINE"), "\n  - ".join(errors)))
+
+
+def check_kernel(d):
+    import bb
+    required = {
+        "EXT4_FS": "slots and data partition",
+        "VFAT_FS": "boot partition",
+        "NLS_CODEPAGE_437": "boot partition",
+        "NLS_ISO8859_1": "boot partition",
+        "EFI_PARTITION": "GPT partition table",
+        "DEVTMPFS": "device files",
+        "TMPFS": "read-only rootfs",
+        "CGROUPS": "systemd",
+    }
+    drivers = {"vd": "VIRTIO_BLK", "mmcblk": "MMC_BLOCK", "sd": "BLK_DEV_SD", "nvme": "BLK_DEV_NVME"}
+    disk = d.getVar("KLEX_BSP_DISK")
+    for prefix, option in drivers.items():
+        if disk.startswith(prefix):
+            required[option] = "system disk %s" % disk
+    if "/dev/mtd" in d.getVar("KLEX_BSP_UBOOT_ENV"):
+        required["MTD"] = "U-Boot environment"
+    if d.getVar("KLEX_BSP_WATCHDOG") != "none":
+        required["WATCHDOG_CORE"] = "watchdog"
+
+    configs = read_config(d)
+    if not configs:
+        bb.warn("klex-os: no kernel configuration found, cannot check it")
+    for config in configs.values():
+        # There is no initramfs, so modules are too late
+        fail(d, "kernel", ["CONFIG_%s=y is missing, needed for: %s%s"
+                           % (o, why, " (is a module)" if config.get(o) == "m" else "")
+                           for o, why in required.items() if config.get(o) != "y"])
+        drivers = [o for o, v in config.items() if v == "y" and o != "SOFT_WATCHDOG"
+                   and re.search(r"(_WDT|_WATCHDOG)$", o)]
+        if d.getVar("KLEX_BSP_WATCHDOG") != "none" and not drivers:
+            fail(d, "kernel", ["no watchdog driver is built in (CONFIG_*_WDT=y or CONFIG_*_WATCHDOG=y)"])
+
+
+def check_uboot(d):
+    import bb
+    boot = "CMD_BOOTI" if d.getVar("TARGET_ARCH") == "aarch64" else "CMD_BOOTZ"
+    required = {
+        boot: "start the kernel",
+        "CMD_SAVEENV": "remember the slot",
+        "CMD_FS_GENERIC": "load the kernel from the slot",
+        "CMD_EXT4": "load the kernel from the slot",
+        "CMD_FAT": "read the boot script",
+        "CMD_SOURCE": "run the boot script",
+        "HUSH_PARSER": "conditions in the boot script",
+    }
+    envs = [e.split() for e in d.getVar("KLEX_BSP_UBOOT_ENV").split(";")]
+
+    configs = read_config(d)
+    if not configs:
+        bb.warn("klex-os: no U-Boot configuration found, cannot check it")
+    for config in configs.values():
+        errors = ["CONFIG_%s=y is missing, needed to: %s" % (o, why)
+                  for o, why in required.items() if config.get(o) != "y"]
+        if not any(k.startswith("ENV_IS_IN_") and v == "y" for k, v in config.items()):
+            errors.append("the environment is not stored anywhere (CONFIG_ENV_IS_IN_*), the slot would be forgotten")
+        pairs = [("ENV_SIZE", config.get("ENV_SIZE"), envs[0][2]),
+                 ("ENV_OFFSET/ENV_ADDR", config.get("ENV_OFFSET") or config.get("ENV_ADDR"), envs[0][1])]
+        if len(envs) == 2:
+            pairs += [("ENV_SIZE", config.get("ENV_SIZE"), envs[1][2]),
+                      ("ENV_OFFSET_REDUND/ENV_ADDR_REDUND",
+                       config.get("ENV_OFFSET_REDUND") or config.get("ENV_ADDR_REDUND"), envs[1][1])]
+        for option, uboot, linux in pairs:
+            if uboot and int(uboot, 0) != int(linux, 0):
+                errors.append("CONFIG_%s is %s, but KLEX_BSP_UBOOT_ENV says %s. Linux and U-Boot would use "
+                              "different environments" % (option, uboot, linux))
+        redundant = "y" in (config.get("ENV_REDUNDANT"), config.get("SYS_REDUNDAND_ENVIRONMENT"))
+        if redundant != (len(envs) == 2):
+            errors.append("U-Boot uses %s, but KLEX_BSP_UBOOT_ENV has %d"
+                          % ("a redundant environment (2 entries)" if redundant else "1 environment", len(envs)))
+        fail(d, "U-Boot", errors)

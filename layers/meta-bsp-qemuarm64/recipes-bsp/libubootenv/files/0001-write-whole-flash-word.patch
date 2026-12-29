@@ -1,0 +1,34 @@
+From: klex-os
+Subject: [PATCH] mtd: write a whole flash word when marking a copy as obsolete
+
+Real NOR flash keeps the bytes that are written as 0xff. The flash of QEMU
+stores them, which destroys the first bytes and with them the CRC of the copy.
+
+Upstream-Status: Inappropriate [workaround for QEMU]
+---
+--- a/src/uboot_mtd.c	2026-12-28 13:26:15.710448054 +0000
++++ b/src/uboot_mtd.c	2026-12-28 13:26:15.718264850 +0000
+@@ -471,7 +471,7 @@
+ int libubootenv_set_obsolete_flag(struct uboot_flash_env *dev)
+ {
+ 	uint8_t offsetflags = offsetof(struct uboot_env_redund, flags);
+-	unsigned char flag = 0;
++	unsigned char flag[4];
+ 	struct erase_info_user erase;
+ 	int ret = 0;
+ 
+@@ -485,7 +485,13 @@
+ 	erase.start = dev->offset;
+ 	erase.length = dev->sectorsize;
+ 	MTDUNLOCK(dev, &erase);
+-	ret = write(dev->fd, &flag, sizeof(flag));
++	/* QEMU overwrites the rest of the flash word, so write all of it */
++	if (pread(dev->fd, flag, sizeof(flag), dev->offset + offsetflags) != sizeof(flag)) {
++		close(dev->fd);
++		return -EIO;
++	}
++	flag[0] = 0;
++	ret = write(dev->fd, flag, sizeof(flag));
+ 	if (ret == sizeof(flag))
+ 		ret = 0;
+ 	else if (ret >= 0)

@@ -1,0 +1,156 @@
+# Architektur von klex-os
+
+Farben: blau = Produkt, grün = klex-os, orange = Board, gelb = Daten,
+gestrichelt = geplant.
+
+## Überblick
+
+```mermaid
+flowchart LR
+  subgraph input[" "]
+    direction TB
+    subgraph product["Produkt"]
+      direction LR
+      kas["kas.yml<br/>ID, Name, Version"]
+      img["Image und<br/>Rezepte"]
+      env[".env<br/>KLEX_PUB_KEY"]
+    end
+    subgraph klex["klex-os"]
+      direction LR
+      base["base.yml<br/>Yocto 6.0"]
+      core["platform-core<br/>Distro, Updates,<br/>Prüfungen"]
+      bsp["bsp<br/>Werte des<br/>Boards"]
+    end
+    product -- bindet ein --> klex
+  end
+
+  input ==> build(["Build mit<br/>kas-container"])
+  build --> wic[".wic<br/>zum Flashen"]
+  build --> bundle[".rugixb<br/>Update"]
+  build --> report["Board-Report"]
+
+  classDef p fill:#dbeafe,stroke:#2563eb,color:#0f172a
+  classDef k fill:#dcfce7,stroke:#16a34a,color:#0f172a
+  classDef b fill:#ffedd5,stroke:#ea580c,color:#0f172a
+  classDef o fill:#f1f5f9,stroke:#64748b,color:#0f172a
+  classDef frame fill:#ffffff,stroke:#94a3b8,color:#0f172a
+  classDef none fill:none,stroke:none
+  class kas,img,env p
+  class base,core,build k
+  class bsp b
+  class wic,bundle,report o
+  class product,klex frame
+  class input none
+```
+
+## Prüfungen im Build
+
+Jeder Fehler bricht den Build ab. Risiken, die nur in Dev erlaubt sind, stehen als
+Warnung im Board-Report.
+
+```mermaid
+flowchart LR
+  values["Werte von<br/>Produkt und Board"] --> c1{"1. Angaben<br/>vollständig<br/>und gültig?"}
+  c1 -- ja --> c2{"2. Kernel und<br/>U-Boot passend<br/>konfiguriert?"}
+  c2 -- ja --> compile["Kompilieren"]
+  compile --> c3{"3. Image<br/>richtig<br/>aufgebaut?"}
+  c3 -- ja --> ok["Image, Update<br/>und Board-Report"]
+  c1 -- nein --> stop["Abbruch mit<br/>klarer Meldung"]
+  c2 -- nein --> stop
+  c3 -- nein --> stop
+
+  classDef k fill:#dcfce7,stroke:#16a34a,color:#0f172a
+  classDef bad fill:#fee2e2,stroke:#dc2626,color:#0f172a
+  classDef o fill:#f1f5f9,stroke:#64748b,color:#0f172a
+  class c1,c2,c3,compile k
+  class stop bad
+  class values,ok o
+```
+
+## Aufbau auf dem Gerät
+
+```mermaid
+flowchart TB
+  uenv[("U-Boot-Umgebung<br/>gültiger Slot,<br/>2 Kopien")]
+  uboot["U-Boot<br/>startet den Watchdog,<br/>sofern möglich"]
+  uenv <--> uboot
+
+  subgraph disk["Disk"]
+    boot["Partition boot<br/>Boot-Skript:<br/>wählt den Slot"]
+    a["Slot A<br/>Kernel und System<br/>nur lesbar"]
+    b["Slot B<br/>Kernel und System<br/>nur lesbar"]
+    data[("Partition data<br/>/data, Logs, machine-id,<br/>SSH-Host-Key")]
+    boot -- oder --> b
+    boot -- entweder --> a
+    b --> data
+    a --> data
+  end
+  uboot --> boot
+
+  classDef k fill:#dcfce7,stroke:#16a34a,color:#0f172a
+  classDef hw fill:#ffedd5,stroke:#ea580c,color:#0f172a
+  classDef d fill:#fef9c3,stroke:#ca8a04,color:#0f172a
+  classDef frame fill:#ffffff,stroke:#94a3b8,color:#0f172a
+  class a,b,boot k
+  class uboot,uenv hw
+  class data d
+  class disk frame
+```
+
+## Update und Rückfall
+
+Beispiel: Slot A läuft, das Update kommt in Slot B.
+
+```mermaid
+stateDiagram-v2
+  direction TB
+  state "Slot A läuft (bestätigt)" as A
+  state "Update prüfen" as V
+  state "In Slot B schreiben" as W
+  state "Slot B einmalig starten" as T
+  state "30 Sekunden beobachten" as H
+  state "Slot B läuft (bestätigt)" as B
+
+  [*] --> A
+  A --> V: Update empfangen
+  V --> A: Signatur ungültig
+  V --> W: Signatur gültig
+  W --> A: Stromausfall
+  W --> T: Neustart
+  T --> A: Kernel defekt oder eingefroren
+  T --> H: System startet
+  H --> A: Dienst abgestürzt oder keine Antwort
+  H --> B: gesund
+
+  classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a
+  classDef step fill:#f1f5f9,stroke:#64748b,color:#0f172a
+  class A,B good
+  class V,W,T,H step
+```
+
+## Dev und Prod
+
+| | Dev | Prod |
+|---|---|---|
+| SSH | nur mit Schlüssel | nur mit Schlüssel |
+| Konsole | ohne Passwort | gesperrt |
+| Update-Zertifikat | optional | Pflicht |
+| Watchdog | optional | Pflicht |
+| Zweite Kopie der U-Boot-Umgebung | Warnung | Pflicht |
+| Start des Watchdogs in U-Boot | Warnung | Warnung |
+
+## Stand und Ausblick
+
+```mermaid
+flowchart LR
+  s1["Basis, Updates,<br/>Rückfall, Prüfungen<br/>in QEMU getestet"] --> s2["Schutz vor<br/>alten Versionen"]
+  s2 --> s3["Erstes<br/>echtes Board"]
+  s3 --> s4["Secure Boot<br/>und dm-verity"]
+  s4 --> s5["Container-Apps<br/>und ADK"]
+  s5 --> s6["WASM"]
+
+  classDef done fill:#dcfce7,stroke:#16a34a,color:#0f172a
+  classDef todo fill:#ffffff,stroke:#64748b,color:#0f172a,stroke-dasharray:5 4
+  class s1 done
+  class s2,s3,s4,s5,s6 todo
+```

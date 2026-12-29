@@ -1,0 +1,10 @@
+[Unit]
+Description=Confirm the update after a healthy start
+After=multi-user.target
+
+[Service]
+Type=exec
+ExecStart=@LIBEXECDIR@/klex-boot-confirm
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,74 @@
+# Shared foundation, always include this file first.
+# The board belongs in kas/bsp/<board>.yml, never set "machine" here.
+# Usage: see examples/qemuarm/kas.yml
+header:
+  version: 14
+
+distro: klex
+
+target:
+  - klex-image-base
+
+build_system: openembedded
+
+repos:
+  # Yocto 6.0 LTS (wrynose). The combined poky repo no longer exists.
+  bitbake:
+    url: https://git.openembedded.org/bitbake
+    branch: "2.18"
+    commit: 6e260eb6ab1631607ea414d9ff8ede1155faa5d9
+    layers: {}
+
+  openembedded-core:
+    url: https://git.openembedded.org/openembedded-core
+    branch: wrynose
+    commit: 85c7220a16f59fa95e741509a02da084691b2e51
+    layers:
+      meta:
+
+  meta-yocto:
+    url: https://git.yoctoproject.org/meta-yocto
+    branch: wrynose
+    commit: e941c69844c28fc40c4f149251f7281207525abe
+    layers:
+      meta-poky:
+
+  meta-openembedded:
+    url: https://git.openembedded.org/meta-openembedded
+    branch: wrynose
+    commit: bb4179b4cd0fb7ad7774db3c3cf3e1faac2ce915
+    layers:
+      meta-oe:
+      meta-filesystems:
+      meta-networking:
+      meta-python:
+
+  meta-rugix:
+    url: https://github.com/rugix/meta-rugix.git
+    branch: wrynose
+    commit: 06df41c49ae38c551fdd2762c9a76b11b7529ec3
+    layers:
+      meta-rugix-core:
+
+  # No url here: standalone this is the current repo. A product sets url/commit
+  # for "klex-os", then the same entry points to its checkout. Keep the name.
+  klex-os:
+    layers:
+      layers/meta-platform-core:
+
+# Taken from the environment of the build, kas-container needs "-e KLEX_PUB_KEY"
+env:
+  KLEX_PUB_KEY: null
+
+local_conf_header:
+  shared: |
+    # ── Common settings for every machine ─────────────────────────────────────
+
+    IMAGE_ROOTFS_EXTRA_SPACE = "131072"
+
+    # Keep the hash equivalence database next to the shared sstate, else it is not reused
+    BB_HASHSERVE_DB_DIR = "${SSTATE_DIR}"
+
+    # Parallelism
+    BB_NUMBER_THREADS = "${@oe.utils.cpu_count()}"
+    PARALLEL_MAKE     = "-j ${@oe.utils.cpu_count()}"

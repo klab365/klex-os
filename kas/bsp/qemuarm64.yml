@@ -1,0 +1,41 @@
+# QEMU arm64, the reference board of klex-os. Copy this file for a new board.
+# The base creates the boot script, partitions, Rugix and U-Boot env config from
+# these values and checks them during the build.
+header:
+  version: 14
+
+machine: qemuarm64
+
+repos:
+  klex-os:
+    layers:
+      layers/meta-bsp-qemuarm64:
+
+local_conf_header:
+  bsp: |
+    # What switches between the slots. The build checks if the board can do it.
+    # Supported: uboot
+    KLEX_BSP_BOOT_FLOW = "uboot"
+    # The disk with the system as named by Linux and by U-Boot
+    KLEX_BSP_DISK = "vda"
+    KLEX_BSP_UBOOT_DISK = "virtio 0"
+    # U-Boot commands before the disk can be used (optional)
+    KLEX_BSP_UBOOT_INIT = "virtio scan"
+    # Location of the U-Boot environment: device, offset, size. Two copies
+    # separated by ";" survive a power loss while saving, required for prod.
+    # Must match CONFIG_ENV_* of U-Boot.
+    KLEX_BSP_UBOOT_ENV = "/dev/mtd0 0x4000000 0x40000; /dev/mtd0 0x4040000 0x40000"
+    KLEX_BSP_CONSOLE = "ttyAMA0,115200"
+    # Device tree: "firmware" (passed by QEMU) or a file name in /boot of the slot
+    KLEX_BSP_FDT = "firmware"
+    # Watchdog device, e.g. "/dev/watchdog0". "none" is only allowed in dev builds.
+    KLEX_BSP_WATCHDOG = "/dev/watchdog0"
+    # U-Boot starts the watchdog itself if it has a driver (CONFIG_WDT_*). Only
+    # without a driver: commands that start it (optional). Here for the i6300esb
+    # at PCI 0.10.0: map it, set 2 x 30 s, enable.
+    KLEX_BSP_UBOOT_WATCHDOG = "\
+        if pci header 0.10.0; then \
+        pci write.l 0.10.0 10 3efe0000; pci write.w 0.10.0 4 2; pci write.w 0.10.0 60 3; \
+        mw.w 3efe000c 80; mw.w 3efe000c 86; mw.l 3efe0000 7604; \
+        mw.w 3efe000c 80; mw.w 3efe000c 86; mw.l 3efe0004 7604; \
+        pci write.b 0.10.0 68 2; fi"

@@ -1,0 +1,17 @@
+[Unit]
+Description=Set the device hostname
+DefaultDependencies=no
+RequiresMountsFor=/etc /data
+After=local-fs.target systemd-udev-trigger.service
+Before=sysinit.target network-pre.target systemd-networkd.service systemd-hostnamed.service
+Wants=network-pre.target
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@LIBEXECDIR@/klex-hostname
+
+[Install]
+WantedBy=sysinit.target

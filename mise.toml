@@ -1,0 +1,105 @@
+min_version = "2026.1.0"
+
+[tools."http:kas-container"]
+version = "5.2"
+url = "https://raw.githubusercontent.com/siemens/kas/{{ version }}/kas-container"
+bin = "kas-container"
+
+[env]
+# KLEX_PUB_KEY, see .env.example
+_.file = ".env"
+
+KAS_CONTAINER_ENGINE = "podman"
+# Keep the tag in sync with the kas-container version above
+KAS_CONTAINER_IMAGE = "ghcr.io/siemens/kas/kas:5.2"
+
+# Named podman volumes, override in mise.local.toml if needed
+KLEX_VOL_DOWNLOADS = "klex-os-downloads" # DL_DIR,       /cache/downloads
+KLEX_VOL_SSTATE    = "klex-os-sstate"    # SSTATE_DIR,   /cache/sstate
+KLEX_VOL_WORK      = "klex-os-work"      # KAS_WORK_DIR, /yocto (layers + build)
+
+[hooks]
+postinstall = "mise run setup"
+
+[tasks.setup]
+description = "Pull the kas image and create the podman volumes (idempotent)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+podman info >/dev/null || { echo "podman not reachable (macOS: podman machine start)" >&2; exit 1; }
+podman image exists "$KAS_CONTAINER_IMAGE" || podman pull "$KAS_CONTAINER_IMAGE"
+for vol in "$KLEX_VOL_DOWNLOADS" "$KLEX_VOL_SSTATE" "$KLEX_VOL_WORK"; do
+  podman volume exists "$vol" || podman volume create --uid "$(id -u)" --gid "$(id -g)" "$vol"
+done
+'''
+
+[tasks.kas]
+description = "Run kas-container with the podman volumes, e.g. mise run kas build <config>"
+depends = ["setup"]
+raw = true
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+# kas-container only takes host directories for these, the volumes replace them.
+unset DL_DIR SSTATE_DIR KAS_WORK_DIR KAS_BUILD_DIR
+# Resolve a reference to 1Password
+if [[ "${KLEX_PUB_KEY:-}" == op://* ]]; then
+  command -v op >/dev/null || { echo "KLEX_PUB_KEY is a 1Password reference, but the CLI \"op\" is missing (brew install 1password-cli)" >&2; exit 1; }
+  KLEX_PUB_KEY=$(op read "$KLEX_PUB_KEY")
+fi
+export KLEX_PUB_KEY="${KLEX_PUB_KEY:-}"
+# The runtime args are appended last, so -e KAS_WORK_DIR overrides the default.
+args=(
+  --pids-limit -1
+  -e KLEX_PUB_KEY
+  -e KAS_WORK_DIR=/yocto
+  -e DL_DIR=/cache/downloads
+  -e SSTATE_DIR=/cache/sstate
+  -v "$KLEX_VOL_WORK:/yocto"
+  -v "$KLEX_VOL_DOWNLOADS:/cache/downloads"
+  -v "$KLEX_VOL_SSTATE:/cache/sstate"
+)
+kas-container --runtime-args "${args[*]}" "$@"
+'''
+
+[tasks.qemu]
+description = "Start the last QEMU dev build with a console (--reset: new disk)"
+depends = ["setup"]
+raw = true
+run = "tests/qemu-run.sh"
+
+[tasks."test:qemu"]
+description = "Build the example as prod, then test update and fallback in QEMU"
+depends = ["setup"]
+run = "tests/qemu.sh"
+
+[tasks."cache:check"]
+description = "Verify that all volumes are writable and case-sensitive"
+depends = ["setup"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+kas-container --version
+for vol in "$KLEX_VOL_DOWNLOADS" "$KLEX_VOL_SSTATE" "$KLEX_VOL_WORK"; do
+  podman run --rm --user "$(id -u):$(id -g)" -v "$vol:/vol" --entrypoint sh "$KAS_CONTAINER_IMAGE" -euc '
+    touch /vol/.klex-probe
+    if [ -e /vol/.KLEX-PROBE ]; then rm /vol/.klex-probe; echo "not case-sensitive" >&2; exit 1; fi
+    rm /vol/.klex-probe'
+  echo "ok  $vol"
+done
+'''
+
+[tasks."cache:info"]
+description = "Show the disk usage of the volumes"
+depends = ["setup"]
+run = '''
+#!/usr/bin/env bash
+podman run --rm --user root --workdir /v --entrypoint du \
+  -v "$KLEX_VOL_DOWNLOADS:/v/downloads" -v "$KLEX_VOL_SSTATE:/v/sstate" -v "$KLEX_VOL_WORK:/v/work" \
+  "$KAS_CONTAINER_IMAGE" -sh downloads sstate work
+'''
+
+[tasks.clean]
+description = "Delete the work volume (layers + build), keep downloads and sstate"
+confirm = "Delete the work volume? Downloads and sstate are kept."
+run = 'podman volume rm "$KLEX_VOL_WORK"'

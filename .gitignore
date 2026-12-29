@@ -1,0 +1,13 @@
+# Upstream layers managed by kas
+src/external/
+
+# Yocto build output
+build/
+
+# Yocto downloads and sstate (managed outside repo via DL_DIR/SSTATE_DIR)
+downloads/
+sstate-cache/
+__pycache__/
+
+# Local settings
+.env

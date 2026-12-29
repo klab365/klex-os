@@ -1,0 +1,7 @@
+# Dev build of the example product
+#   mise run kas build examples/qemuarm/dev.yml
+header:
+  version: 14
+  includes:
+    - examples/qemuarm/kas.yml
+    - kas/flavour/dev.yml

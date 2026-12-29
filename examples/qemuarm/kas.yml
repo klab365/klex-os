@@ -1,0 +1,21 @@
+# Example product for QEMU arm64
+# This is the prod build, it needs KLEX_UPDATE_CERT. For development use dev.yml.
+header:
+  version: 14
+  includes:
+    - kas/base.yml
+    - kas/bsp/qemuarm64.yml
+
+repos:
+  klex-os:
+    layers:
+      examples/qemuarm/layers/meta-example-qemuarm:
+
+target:
+  - example-image
+
+local_conf_header:
+  product: |
+    KLEX_PRODUCT_ID = "example-qemuarm"
+    KLEX_PRODUCT_NAME = "QEMU Example"
+    KLEX_PRODUCT_VERSION = "0.1.0"

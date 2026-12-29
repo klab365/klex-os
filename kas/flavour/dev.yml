@@ -1,0 +1,19 @@
+# kas/flavour/dev.yml  — add debug tools to any machine build
+# Compose:  kas build kas/base.yml:kas/bsp/<board>.yml:kas/flavour/dev.yml
+header:
+  version: 14
+
+local_conf_header:
+  dev: |
+    KLEX_BUILD_TYPE = "dev"
+    IMAGE_INSTALL:append = " \
+        gdbserver \
+        strace \
+        devmem2 \
+        i2c-tools \
+        tcpdump \
+        htop \
+    "
+    # Login on the console without a password, never use this for prod
+    EXTRA_IMAGE_FEATURES += "empty-root-password"
+    INHERIT:remove = "rm_work"
