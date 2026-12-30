@@ -180,10 +180,12 @@ check "nothing runs without credentials" inactive "$(dev 'systemctl is-active kl
 # Trusted, but the certificate of another server
 cat "$Q/telemetry.klex.test.crt" "$Q/other.klex.test.crt" > "$Q/telemetry-ca.crt"
 start_receiver other.klex.test
-dev 'umask 077; mkdir -p /data/klex/telemetry; cat > /data/klex/telemetry/ca.crt' < "$Q/telemetry-ca.crt"
-dev 'umask 077; printf test-token > /data/klex/telemetry/token
-  { cat /etc/hosts; echo "10.0.2.2 telemetry.klex.test"; } > /run/hosts; chmod 644 /run/hosts; mount --bind /run/hosts /etc/hosts
-  systemctl start klex-telemetry; logger -t klex-test "sent while offline"'
+check "only root can read the secrets" "700 root" "$(dev 'stat -c "%a %U" /data/klex/secrets')"
+dev 'umask 077; printf test-token > /data/klex/secrets/telemetry-token; systemctl start klex-telemetry; sleep 3'
+check "runs without an own CA" active "$(dev 'systemctl is-active klex-telemetry' || true)"
+dev 'umask 077; cat > /data/klex/secrets/telemetry-ca.crt' < "$Q/telemetry-ca.crt"
+dev '{ cat /etc/hosts; echo "10.0.2.2 telemetry.klex.test"; } > /run/hosts; chmod 644 /run/hosts; mount --bind /run/hosts /etc/hosts
+  systemctl restart klex-telemetry; logger -t klex-test "sent while offline"'
 sleep 20
 check "certificate of another server is refused" 0 "$(wc -c < "$Q/otlp.bin" | tr -d ' ')"
 check "for the right reason" ok "$(dev 'journalctl --no-pager -u klex-telemetry' | grep -c 'certificate verify failed' >/dev/null && echo ok)"

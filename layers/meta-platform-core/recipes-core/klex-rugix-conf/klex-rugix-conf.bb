@@ -16,6 +16,10 @@ do_install() {
     echo 'overlay = "disabled"' > ${D}${sysconfdir}/rugix/state.toml
     install -m 0644 ${S}/klex.toml ${D}${sysconfdir}/rugix/state/
 
+    # Secrets of this device, services get single ones with LoadCredential
+    install -d ${D}${nonarch_libdir}/tmpfiles.d
+    echo 'd /data/klex/secrets 0700 root root' > ${D}${nonarch_libdir}/tmpfiles.d/klex-secrets.conf
+
     install -d ${D}${systemd_unitdir}/journald.conf.d
     # The rate limit is per service, so that a broken one does not push out all other logs
     printf '[Journal]\nStorage=persistent\nSystemMaxUse=${KLEX_LOG_SIZE}\nForwardToSyslog=no\nRateLimitIntervalSec=30s\nRateLimitBurst=2000\n' \
@@ -32,5 +36,5 @@ do_install() {
 }
 do_install[file-checksums] += "${@'${KLEX_UPDATE_CERT}:True' if d.getVar('KLEX_UPDATE_CERT') else ''}"
 
-FILES:${PN} += "/data ${systemd_unitdir}/journald.conf.d"
+FILES:${PN} += "/data ${nonarch_libdir}/tmpfiles.d ${systemd_unitdir}/journald.conf.d"
 RDEPENDS:${PN} = "rugix-ctrl"

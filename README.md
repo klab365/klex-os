@@ -242,6 +242,7 @@ From the environment or `.env`. The keys never belong into the kas file:
 | Goal                     | How                                                                             |
 | ------------------------ | ------------------------------------------------------------------------------- |
 | more packages            | `IMAGE_INSTALL` in the image recipe                                             |
+| secret of a device       | file in `/data/klex/secrets`, see [Secrets](#secrets)                           |
 | open a port              | file in `/etc/klex/firewall.d`, e.g. `tcp dport 443 accept`                     |
 | keep more data           | file in `/etc/rugix/state`, see `klex.toml` of `klex-rugix-conf`                |
 | Wi-Fi, Bluetooth, ...    | `DISTRO_FEATURES:append = " wifi"` and the packages, they are off by default    |
@@ -296,6 +297,21 @@ The system is read-only. These paths survive reboots and updates:
 
 They are not reset if an update fails, so an older version must be able to read them.
 
+### Secrets
+
+Tokens and passwords of a device belong into `/data/klex/secrets`, one file each. Only root can
+read the directory. A service gets only the ones in its unit, also if it does not run as root:
+
+```ini
+[Unit]
+ConditionPathExists=/data/klex/secrets/mqtt-password
+[Service]
+LoadCredential=mqtt-password:/data/klex/secrets/mqtt-password
+```
+
+The service reads `$CREDENTIALS_DIRECTORY/mqtt-password`. Without the condition, a missing file
+is a failed unit, which undoes an update. Never put secrets into the image or an update.
+
 ### Logs and metrics
 
 The journal on the device always works. Sending is an option: with `KLEX_TELEMETRY_URL`, the
@@ -313,12 +329,12 @@ Every device needs its own token, it is sent as `Authorization: Bearer`. Without
 is sent. The token is never part of the image:
 
 ```bash
-ssh root@<device> 'umask 077; mkdir -p /data/klex/telemetry; cat > /data/klex/telemetry/token
+ssh root@<device> 'umask 077; cat > /data/klex/secrets/telemetry-token
   systemctl restart klex-telemetry' < token
 ```
 
 If the server does not have a certificate of a public CA, put its CA into
-`/data/klex/telemetry/ca.crt`. Without a connection, up to 64 MB are kept in `/data`, then the
+`/data/klex/secrets/telemetry-ca.crt`. Without a connection, up to 64 MB are kept in `/data`, then the
 oldest data is dropped. A server that is not reachable does not undo an update.
 
 A product adds sources with a file in `/etc/klex/telemetry.d`, see `10-system.yaml` of
@@ -344,7 +360,7 @@ Limits:
 - Root can select the other slot, which may contain the previous version.
 - Outgoing connections are not restricted.
 - With `KLEX_TELEMETRY_URL`, the complete journal leaves the device. Software must not log secrets.
-- The token for the server is on the unencrypted `/data`. Use one per device that can be revoked.
+- `/data/klex/secrets` is on the unencrypted `/data`. Use tokens per device that can be revoked.
 
 ## Add a board
 

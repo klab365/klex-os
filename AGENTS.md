@@ -68,7 +68,8 @@ Base and boards
   them into a board layer.
 - klex-os layers are declared under the repo key `klex-os` without `url`: here it is this
   repo, a product adds the `url`. Never rename the key, never use `path: layers/...`.
-- Every image uses `inherit klex-image`. Persistent data belongs in `/data`.
+- Every image uses `inherit klex-image`. Persistent data belongs in `/data`,
+  secrets of a device in `/data/klex/secrets`, never in the image or an update.
 - Pin upstream layers to commits in `kas/base.yml`.
 
 Security
