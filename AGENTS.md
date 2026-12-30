@@ -51,6 +51,7 @@ mise run clean                                 # delete the work volume, asks fi
 | partitions, Rugix, env config | `recipes-bsp/klex-board`, `files/wic/klex-ab.wks.in`                |
 | confirmation, update check, persistent paths | `recipes-core/klex-rugix-conf`                       |
 | logs and metrics to a server  | `recipes-core/klex-telemetry`, `recipes-extended/fluentbit`, `lib/klex/telemetry.py` |
+| secrets of a device           | `cli/klexcli/secrets.py`, `recipes-core/klex-secrets`, `secrets_place` in `lib/klex/image.py` |
 | firewall, sysctl, mounts      | `recipes-core/klex-hardening`                                       |
 
 Paths are relative to `layers/meta-platform-core`.
@@ -109,7 +110,7 @@ Repo
 - A failed unit undoes an update. Services that depend on the network need `Restart=always` and
   `StartLimitIntervalSec=0`.
 - Dev and prod builds replace each other in the deploy directory, `klex build` copies them out.
-- The image has no `timeout`, `netstat` or `chrt`, and BusyBox `head` and `tail` need `-n`.
+- The image has no `timeout`, `netstat` or `chrt`, `dd` has no `conv=`, and BusyBox `head` and `tail` need `-n`.
 - Changing the CPUs of the podman machine invalidates the parse cache, the next build can
   report a changed basehash once.
 - The podman machine on macOS caches mounted files for a moment. Do not reuse the name of a

@@ -6,7 +6,9 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -136,6 +138,61 @@ class ProvisionTest(unittest.TestCase):
             f.write(b"x")
         self.refuse("damaged", yes=True)
         self.assertFalse(self.written())
+
+    def secrets(self, **files):
+        path = os.path.join(self.tmp.name, "secrets")
+        os.makedirs(path, exist_ok=True)
+        for name, content in files.items():
+            with open(os.path.join(path, name.replace("_", "-")), "w") as f:
+                f.write(content)
+        for image, _ in provision.images(self.project):
+            with open(image + "/image.json") as f:
+                info = json.load(f)
+            data = b"klex" * 5000 + bytes(1024 * 1024) + b"end"
+            with open(image + "/image.wic", "wb") as f:
+                f.write(data)
+            info.update(secrets={"offset": 20000, "size": 1024 * 1024}, sha256=hashlib.sha256(data).hexdigest())
+            with open(image + "/image.json", "w") as f:
+                json.dump(info, f)
+
+    def test_secrets(self):
+        self.secrets(my_token="s3cret")
+        out = self.run_it(yes=True, secrets_dir="secrets")
+        self.assertIn("read back and compared", out)
+        self.assertIn("my-token", out)
+        self.assertNotIn("s3cret", out + json.dumps(self.log()))
+        with open(os.path.join(self.tmp.name, "dev1"), "rb") as f:
+            data = f.read()
+        magic, version, size, checksum = data[20000:20512].strip(b"\0").decode().split()
+        archive = data[20512:20512 + int(size)]
+        self.assertEqual(("klex-secrets", "1", hashlib.sha256(archive).hexdigest()), (magic, version, checksum))
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            self.assertEqual(b"s3cret", tar.extractfile("my-token").read())
+        self.assertEqual(b"end", data[-3:])
+        # Nothing is left on the computer, the image stays without secrets
+        self.assertEqual(["images", "provision-log.jsonl"], sorted(os.listdir(os.path.join(self.tmp.name, "build"))))
+        with open(provision.images(self.project)[0][0] + "/image.wic", "rb") as f:
+            self.assertNotIn(b"s3cret", f.read())
+
+    def test_secrets_are_checked_before_writing(self):
+        self.refuse("not a directory", yes=True, secrets_dir="secrets")
+        os.makedirs(os.path.join(self.tmp.name, "secrets"))
+        self.refuse("contains no secrets", yes=True, secrets_dir="secrets")
+        self.secrets(token="")
+        self.refuse("is empty", yes=True, secrets_dir="secrets")
+        self.secrets(token="x" * 1100000)
+        self.refuse("too large", yes=True, secrets_dir="secrets")
+        self.secrets(token="x")
+        subprocess.run(["git", "init", "-q", self.tmp.name], check=True)
+        subprocess.run(["git", "-C", self.tmp.name, "add", "secrets"], check=True)
+        self.refuse("is in git", yes=True, secrets_dir="secrets")
+        self.assertFalse(self.written())
+
+    def test_image_without_space_for_secrets(self):
+        os.makedirs(os.path.join(self.tmp.name, "secrets"))
+        with open(os.path.join(self.tmp.name, "secrets", "token"), "w") as f:
+            f.write("x")
+        self.refuse("no space for secrets", yes=True, secrets_dir="secrets")
 
     def test_board_without_script(self):
         os.remove(os.path.join(self.project.images_dir, "acme-1.0.0-board1-prod", "provision.py"))

@@ -15,7 +15,8 @@ do_deploy() {
     rm -rf ${B}/fat ${B}/klex-config.vfat
     install -d ${B}/fat/.rugix
     touch ${B}/fat/.rugix/bootstrap
-    mkdosfs -n CONFIG -C ${B}/klex-config.vfat 16384
+    # The partition has 16 MiB, the last one is for klex-secrets
+    mkdosfs -n CONFIG -C ${B}/klex-config.vfat 15360
     mcopy -i ${B}/klex-config.vfat -s ${B}/fat/.rugix ::/
     install -m 0644 ${B}/klex-config.vfat ${DEPLOYDIR}/klex-config.vfat
 }

@@ -6,6 +6,36 @@ import subprocess
 
 MIB = 1024 * 1024
 BOOT_SIZE = 64 * MIB
+# Behind the file system of the config partition, see klex-secrets
+SECRETS_OFFSET = 15 * MIB
+SECRETS_SIZE = MIB
+
+
+def partition(wic, number):
+    """(offset, size) of a GPT partition in bytes."""
+    import struct
+    with open(wic, "rb") as f:
+        f.seek(512)
+        header = f.read(92)
+        table, = struct.unpack_from("<Q", header, 72)
+        entry_size, = struct.unpack_from("<I", header, 84)
+        f.seek(table * 512 + (number - 1) * entry_size)
+        first, last = struct.unpack_from("<QQ", f.read(entry_size), 32)
+    return first * 512, (last - first + 1) * 512
+
+
+def secrets_place(wic):
+    """Where klex provision puts the secrets of a device. None if there is no space."""
+    start, size = partition(wic, 1)
+    with open(wic, "rb") as f:
+        f.seek(start)
+        boot = f.read(512)
+        sectors = int.from_bytes(boot[19:21], "little") or int.from_bytes(boot[32:36], "little")
+        f.seek(start + SECRETS_OFFSET)
+        empty = not f.read(SECRETS_SIZE).strip(b"\0")
+    if size < SECRETS_OFFSET + SECRETS_SIZE or sectors * 512 > SECRETS_OFFSET or not empty:
+        return None
+    return {"offset": start + SECRETS_OFFSET, "size": SECRETS_SIZE}
 
 
 def run(*cmd):
@@ -132,6 +162,7 @@ def write_info(d):
         "product_id": d.getVar("KLEX_PRODUCT_ID"), "product_name": d.getVar("KLEX_PRODUCT_NAME"),
         "version": d.getVar("KLEX_PRODUCT_VERSION"), "build_type": d.getVar("KLEX_BUILD_TYPE"),
         "machine": d.getVar("MACHINE"), "klex_os_commit": d.getVar("KLEX_OS_COMMIT"), "sha256": h.hexdigest(),
+        "secrets": secrets_place(wic),
         "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "files": files,
     }
     with open(d.expand("%s/${IMAGE_NAME}.klex.json" % out), "w") as f:
@@ -158,6 +189,9 @@ def check(d):
     files = [f for f in files if not f.endswith("/")]
     result("::/.rugix/bootstrap" in files, "slot B and data are created at the first boot")
     result(len(files) == 1, "nothing else in the config partition", " ".join(files) if len(files) != 1 else "")
+
+    result(secrets_place(os.path.realpath(d.expand("${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.wic"))) is not None,
+           "space for the secrets of klex provision")
 
     # Verified boot: U-Boot contains the key, the boot image is signed with it and
     # contains the root hash of this system

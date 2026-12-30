@@ -141,8 +141,9 @@ flowchart LR
     metrics["Metriken<br/>CPU, RAM, Disk,<br/>Netzwerk, Temperatur"]
     journal --> fb["Fluent Bit<br/>puffert bis 64 MB"]
     metrics --> fb
-    token[("Token<br/>pro Gerät")] --> fb
+    token[("Secrets<br/>/data/klex/secrets")] -- "nur sein Token" --> fb
   end
+  prov(["klex provision<br/>--secrets"]) -- "erster Start" --> token
   journal -- "SSH" --> cli(["klex logs"])
   fb -. "OTLP über HTTPS" .-> server["Server,<br/>z. B. OpenTelemetry"]
 
@@ -150,7 +151,7 @@ flowchart LR
   classDef d fill:#fef9c3,stroke:#ca8a04,color:#0f172a
   classDef o fill:#f1f5f9,stroke:#64748b,color:#0f172a
   classDef frame fill:#ffffff,stroke:#94a3b8,color:#0f172a
-  class fb,cli k
+  class fb,cli,prov k
   class journal,token d
   class services,metrics,server o
   class device frame

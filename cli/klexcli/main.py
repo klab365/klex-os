@@ -26,6 +26,7 @@ def parser():
     c.add_argument("config", nargs="?", help="kas file of the product, asks if there are several")
     c.add_argument("--image", choices=("dev", "prod"), help="which build")
     c.add_argument("--device", help="which device, if there are several")
+    c.add_argument("--secrets", metavar="DIR", help="secrets of this device, one file each, stored in /data/klex/secrets")
     c.add_argument("--yes", action="store_true", help="do not ask before everything on the device is deleted")
     c = sub.add_parser("logs", help="show or save the logs of a device, over SSH")
     c.add_argument("host", nargs="?", help="name or address of the device, asks if it is missing")
@@ -65,7 +66,7 @@ def main(argv=None):
         elif args.command == "keys":
             keys.show(project, project.config(args.config), args.renew)
         elif args.command == "provision":
-            provision.provision(project, project.config(args.config), args.image, args.device, args.yes)
+            provision.provision(project, project.config(args.config), args.image, args.device, args.yes, args.secrets)
         elif args.command == "logs":
             args.host = args.host or ask("Name or address of the device:", "the host as argument")
             return logs.logs(project, args)

@@ -115,6 +115,16 @@ podman run --rm --user root --security-opt label=disable -v "$KLEX_VOL_WORK:/yoc
   work=$(ls -d /yocto/build/tmp/work/*/example-image/1.0)
   export PATH="$work/recipe-sysroot-native/usr/bin:$work/recipe-sysroot-native/usr/sbin:$PATH"
   python3 -B /repo/tests/make_boot_images.py "$work/klex-slot" /repo/'"$Q"'/boot.pem /repo/'"$Q"'/boot-other.pem /repo/'"$Q"
+# Like klex provision --secrets
+volume cat "$DEPLOY/example-image-prod-qemuarm64.rootfs.klex.json" > "$Q/image.json"
+rm -rf "$Q/secrets"; mkdir "$Q/secrets"; printf test-token > "$Q/secrets/telemetry-token"; echo other > "$Q/secrets/test-secret"
+PYTHONPATH=cli python3 -B - "$Q" <<'PY'
+import json, sys
+from klexcli import secrets
+from klexcli.project import Project
+q = sys.argv[1]
+secrets.add(q + "/disk.img", json.load(open(q + "/image.json"))["secrets"], secrets.read(Project(), q + "/secrets"))
+PY
 rm -f "$Q/flash1.img"
 truncate -s 6G "$Q/disk.img"; truncate -s 64M "$Q/flash0.img" "$Q/flash1.img"
 
@@ -164,6 +174,14 @@ identity() { dev 'hostname; cat /etc/machine-id'; ssh-keyscan -t rsa -p "$PORT" 
 id1=$(identity)
 echo "$id1" | cut -c1-60
 
+step "Secrets of klex provision"
+check "are stored" "600 root test-token" "$(dev 'cd /data/klex/secrets; stat -c "%a %U" telemetry-token; cat telemetry-token' | tr '\n' ' ' | sed 's/ $//')"
+check "all of them" "telemetry-token test-secret" "$(dev 'ls /data/klex/secrets' | tr '\n' ' ' | sed 's/ $//')"
+check "only root can read them" "700 root" "$(dev 'stat -c "%a %U" /data/klex/secrets')"
+check "are removed from the config partition" 0 "$(dev 'dd if=/dev/vda1 bs=1M skip=15 2>/dev/null | tr -d "\0" | wc -c')"
+check "other services still reach /data/klex" "755" "$(dev 'stat -c %a /data/klex')"
+check "service uses them at the first start" active "$(dev 'systemctl is-active klex-telemetry' || true)"
+
 step "Logs over SSH"
 klex_logs() { ./klex logs 127.0.0.1 -p "$PORT" -i "$Q/ssh" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no \
   -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "$@"; }
@@ -175,13 +193,13 @@ check "state of the device is saved" ok "$(tar -xOf "$saved" slots.json | grep -
 rm -f "$saved"
 
 step "Logs and metrics to a server"
+dev 'systemctl stop klex-telemetry; mv /data/klex/secrets/telemetry-token /data/klex/; systemctl start klex-telemetry'
 check "nothing runs without credentials" inactive "$(dev 'systemctl is-active klex-telemetry' || true)"
 : > "$Q/otlp.bin"
 # Trusted, but the certificate of another server
 cat "$Q/telemetry.klex.test.crt" "$Q/other.klex.test.crt" > "$Q/telemetry-ca.crt"
 start_receiver other.klex.test
-check "only root can read the secrets" "700 root" "$(dev 'stat -c "%a %U" /data/klex/secrets')"
-dev 'umask 077; printf test-token > /data/klex/secrets/telemetry-token; systemctl start klex-telemetry; sleep 3'
+dev 'mv /data/klex/telemetry-token /data/klex/secrets/; systemctl start klex-telemetry; sleep 3'
 check "runs without an own CA" active "$(dev 'systemctl is-active klex-telemetry' || true)"
 dev 'umask 077; cat > /data/klex/secrets/telemetry-ca.crt' < "$Q/telemetry-ca.crt"
 dev '{ cat /etc/hosts; echo "10.0.2.2 telemetry.klex.test"; } > /run/hosts; chmod 644 /run/hosts; mount --bind /run/hosts /etc/hosts
@@ -224,6 +242,7 @@ check "confirmed automatically" bb "$(groups)"
 check "sending does not disturb the confirmation" active "$(dev 'systemctl is-active klex-telemetry' || true)"
 check "same identity after the update" "$id1" "$(identity)"
 check "data is kept" x "$(dev cat /data/kept)"
+check "secrets are kept" other "$(dev cat /data/klex/secrets/test-secret)"
 
 step "Older version"
 reject "signed bundle with an older version" 0.1.0-signed.rugixb

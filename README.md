@@ -57,7 +57,7 @@ example in CI. Without a terminal it never asks, it stops with a message.
 | `klex build [config]`     | builds the product                                           | `build/images`   |
 | `klex keys [config]`      | creates the keys of the product once, later checks them      | see below        |
 | `klex release [config]`   | prod build with signed update, SBOM and checksums            | `build/releases` |
-| `klex provision [config]` | loads an image onto a device: `--image`, `--device`, `--yes` | log in `build`   |
+| `klex provision [config]` | loads an image onto a device: `--image`, `--device`, `--secrets`, `--yes` | log in `build`   |
 | `klex logs <device>`      | shows the logs of a device over SSH, `--save` for support    | `build/logs`     |
 | `klex kas <args>`         | runs `kas-container`, e.g. `klex kas shell <config>`         |                  |
 
@@ -139,6 +139,18 @@ The files for `klex provision` are there, too.
 `klex provision` takes the board from the kas file, looks for devices, asks before anything
 is deleted, writes the image, reads it back and compares it. It never writes to internal
 disks. Every device is logged in `build/provision-log.jsonl`.
+
+`--secrets` also gives the device its own tokens and passwords, no SSH is needed for it:
+
+```bash
+ls secrets/device-001          # one file per secret, only this name is shown and logged
+# mqtt-password  telemetry-token
+./klex provision --secrets secrets/device-001
+```
+
+A file can also contain a 1Password reference (`op://...`). klex refuses secrets that are in
+git. The device moves them to `/data/klex/secrets` at the first start and overwrites the place
+where they were. To change them later without deleting the device, use SSH.
 
 ### Logs of a device
 
@@ -254,7 +266,7 @@ From the environment or `.env`. The keys never belong into the kas file:
 
 | Nr. | Name       | Size   | Content                                       |
 | --- | ---------- | ------ | --------------------------------------------- |
-| 1   | `config`   | 16 MB  | state of Rugix                                |
+| 1   | `config`   | 16 MB  | state of Rugix, secrets until the first start |
 | 2   | `boot-a`   | 64 MB  | signed boot image: kernel, `klex-init`, root hash |
 | 3   | `system-a` | 1 GB   | system, read-only                             |
 | 4   | `boot-b`   | 64 MB  | like 2                                        |
@@ -300,7 +312,7 @@ They are not reset if an update fails, so an older version must be able to read 
 ### Secrets
 
 Tokens and passwords of a device belong into `/data/klex/secrets`, one file each. Only root can
-read the directory. A service gets only the ones in its unit, also if it does not run as root:
+read the directory. They come from `klex provision --secrets` or later over SSH. A service gets only the ones in its unit, also if it does not run as root:
 
 ```ini
 [Unit]
@@ -326,7 +338,8 @@ It can be set in the kas file, in `.env` or as variable in CI. The address is no
 part of the image and of the board report. Never put a token into it.
 
 Every device needs its own token, it is sent as `Authorization: Bearer`. Without it, nothing
-is sent. The token is never part of the image:
+is sent. The token is never part of the image. Put it into the secrets of the device as
+`telemetry-token` with `klex provision --secrets`, or later over SSH:
 
 ```bash
 ssh root@<device> 'umask 077; cat > /data/klex/secrets/telemetry-token
