@@ -226,11 +226,12 @@ The build stops at once if something required is missing, and lists all mistakes
 | `KLEX_LOG_SIZE`        | `64M`      | maximum size of the journal                                      |
 | `KLEX_TELEMETRY_URL`   | empty      | server for logs and metrics, see [Logs and metrics](#logs-and-metrics) |
 
-From the environment or `.env`, never in the kas file:
+From the environment or `.env`. The keys never belong into the kas file:
 
 | Variable        | Meaning                                                                             |
 | --------------- | ----------------------------------------------------------------------------------- |
 | `KLEX_PUB_KEY`  | required, public SSH key for root. Several separated by `;`, or a 1Password reference `op://...` |
+| `KLEX_TELEMETRY_URL` | server for logs and metrics, also as `op://...`. A value in the kas file wins     |
 | `KLEX_KEYS_DIR` | directory of the private keys, default `~/.klex/keys`                                |
 | `KLEX_BOOT_PRIVATE_KEY`, `KLEX_UPDATE_PRIVATE_KEY` | private keys for CI, see [Keys in CI](#keys-in-ci)  |
 
@@ -304,6 +305,9 @@ temperature) with OTLP over HTTPS, for example to an OpenTelemetry Collector or 
 ```bitbake
 KLEX_TELEMETRY_URL = "https://otel.example.com"    # a name, not an IP address
 ```
+
+It can be set in the kas file, in `.env` or as variable in CI. The address is not a secret: it is
+part of the image and of the board report. Never put a token into it.
 
 Every device needs its own token, it is sent as `Authorization: Bearer`. Without it, nothing
 is sent. The token is never part of the image:

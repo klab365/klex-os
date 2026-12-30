@@ -374,6 +374,17 @@ class ProjectTest(unittest.TestCase):
         self.write("compose.yml", "services: {}\n")
         self.assertEqual(["dev.yml", "kas.yml"], Project(self.tmp.name).configs())
 
+    def test_telemetry_url_from_environment(self):
+        project = Project(self.tmp.name)
+        project.env["KLEX_TELEMETRY_URL"] = "https://a.b"
+        command, env = project.kas_command(["build"])
+        self.assertIn("-e KLEX_TELEMETRY_URL", command[2])
+        self.assertEqual("https://a.b", env["KLEX_TELEMETRY_URL"])
+        project.env["KLEX_TELEMETRY_URL"] = ""
+        command, env = project.kas_command(["build"])
+        self.assertNotIn("KLEX_TELEMETRY_URL", command[2])
+        self.assertNotIn("KLEX_TELEMETRY_URL", env)
+
     def test_no_product(self):
         with self.assertRaisesRegex(ui.Abort, "No kas file"):
             Project(self.tmp.name).config(None)

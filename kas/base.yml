@@ -65,6 +65,7 @@ repos:
 # Taken from the environment of the build, kas-container needs "-e KLEX_PUB_KEY"
 env:
   KLEX_PUB_KEY: null
+  KLEX_TELEMETRY_URL: null
   # Set by the klex command for prod builds
   KLEX_BOOT_KEY: null
   KLEX_UPDATE_CERT: null
