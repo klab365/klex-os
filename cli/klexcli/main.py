@@ -3,9 +3,9 @@ import signal
 import subprocess
 import sys
 
-from . import build, keys, provision, release
+from . import build, keys, logs, provision, release
 from .project import Project
-from .ui import Abort, choose, interactive
+from .ui import Abort, ask, choose, interactive
 
 
 def parser():
@@ -26,7 +26,19 @@ def parser():
     c.add_argument("config", nargs="?", help="kas file of the product, asks if there are several")
     c.add_argument("--image", choices=("dev", "prod"), help="which build")
     c.add_argument("--device", help="which device, if there are several")
+    c.add_argument("--secrets", metavar="DIR", help="secrets of this device, one file each, stored in /data/klex/secrets")
     c.add_argument("--yes", action="store_true", help="do not ask before everything on the device is deleted")
+    c = sub.add_parser("logs", help="show or save the logs of a device, over SSH")
+    c.add_argument("host", nargs="?", help="name or address of the device, asks if it is missing")
+    c.add_argument("-f", "--follow", action="store_true", help="wait for new messages")
+    c.add_argument("-u", "--unit", action="append", default=[], help="only this service, can be used several times")
+    c.add_argument("-b", "--boot", nargs="?", const="0", help="only this start: 0 is the current one, -1 the one before")
+    c.add_argument("--since", help='e.g. "1 hour ago" or "2026-01-31 12:00"')
+    c.add_argument("-n", "--lines", type=int, help="only the last lines")
+    c.add_argument("--save", action="store_true", help="save the logs and the state of the device in build/logs")
+    c.add_argument("-p", "--port", type=int, help="SSH port")
+    c.add_argument("-i", "--identity", help="private SSH key")
+    c.add_argument("-o", "--ssh-option", action="append", default=[], help="option of ssh, e.g. ConnectTimeout=5")
     sub.add_parser("kas", help="run kas-container with the volumes of the project")
     return p
 
@@ -45,7 +57,8 @@ def main(argv=None):
                 p.print_help()
                 return 2
             args = p.parse_args([choose("What do you want to do?", [("build", "Build"), ("provision", "Load a device"),
-                                       ("release", "Make a release"), ("keys", "Create or check keys")], "a command")])
+                                       ("release", "Make a release"), ("keys", "Create or check keys"),
+                                       ("logs", "Show the logs of a device")], "a command")])
         if args.command == "build":
             build.build(project, project.config(args.config), args.verbose)
         elif args.command == "release":
@@ -53,7 +66,10 @@ def main(argv=None):
         elif args.command == "keys":
             keys.show(project, project.config(args.config), args.renew)
         elif args.command == "provision":
-            provision.provision(project, project.config(args.config), args.image, args.device, args.yes)
+            provision.provision(project, project.config(args.config), args.image, args.device, args.yes, args.secrets)
+        elif args.command == "logs":
+            args.host = args.host or ask("Name or address of the device:", "the host as argument")
+            return logs.logs(project, args)
         elif args.command == "kas":
             project.setup()
             command, env = project.kas_command(args.args)

@@ -7,10 +7,13 @@ import hashlib
 import json
 import os
 import plistlib
+import shutil
 import subprocess
 import sys
+import tempfile
 
 from . import board as boards
+from . import secrets
 from .ui import Abort, choose, color, confirm, ok
 
 
@@ -66,10 +69,13 @@ def check_disk(device, plist=None):
         raise Abort("%s is not a whole external disk, klex does not write to it" % device)
 
 
-def provision(project, config, build_type=None, device=None, yes=False):
+def provision(project, config, build_type=None, device=None, yes=False, secrets_dir=None):
     project.setup()
     info = project.describe(config)
     path, image = select_image(project, info, build_type)
+    files = secrets.read(project, os.path.join(project.root, secrets_dir)) if secrets_dir else {}
+    if files and not image.get("secrets"):
+        raise Abort("This image has no space for secrets, build it again")
     script = os.path.join(path, "provision.py")
     if not os.path.exists(script):
         raise Abort("The board %s has no provision.py yet. Set KLEX_BSP_PROVISION in its BSP layer, "
@@ -79,12 +85,12 @@ def provision(project, config, build_type=None, device=None, yes=False):
     except boards.BoardError as e:
         raise Abort("provision.py of the board %s: %s" % (image["machine"], e))
     try:
-        load_device(project, board, path, image, device, yes)
+        load_device(project, board, path, image, device, yes, files)
     except boards.BoardError as e:
         raise Abort(str(e))
 
 
-def load_device(project, board, path, image, device_id, yes):
+def load_device(project, board, path, image, device_id, yes, files):
     devices = {d.id: d for d in board.find()}
     if not devices:
         raise Abort("No device found. Is it connected and ready to be loaded?")
@@ -102,6 +108,8 @@ def load_device(project, board, path, image, device_id, yes):
         image["machine"], image["product_name"], image["version"],
         image["build_type"] if image["build_type"] == "prod" else color("33", "dev: open for development, not for customers"),
         age(image["built"]), device.description, device.id))
+    if files:
+        print("  Secrets  %s\n" % ", ".join(files))
     if not yes and not confirm("Everything on %s will be deleted. Continue?" % device.id):
         raise Abort("Cancelled.")
 
@@ -109,7 +117,15 @@ def load_device(project, board, path, image, device_id, yes):
     if sha256(wic) != image["sha256"]:
         raise Abort("%s is damaged, build it again" % os.path.relpath(wic, project.root))
     result = "failed"
+    checksum = image["sha256"]
+    tmp = None
     try:
+        if files:
+            # The board writes and compares a copy that contains the secrets
+            tmp = tempfile.mkdtemp(prefix=".secrets-", dir=os.path.join(project.root, "build"))
+            wic = shutil.copyfile(wic, os.path.join(tmp, "image.wic"))
+            secrets.add(wic, image["secrets"], files)
+            checksum = sha256(wic)
         board.write(device, wic)
         ok("written")
         size = os.path.getsize(wic)
@@ -122,12 +138,15 @@ def load_device(project, board, path, image, device_id, yes):
             for block in content:
                 h.update(block)
                 count += len(block)
-            if count != size or h.hexdigest() != image["sha256"]:
+            if count != size or h.hexdigest() != checksum:
                 raise Abort("The content of %s is not the image. Do not use this device." % device.id)
             result = "verified"
             ok("read back and compared")
     finally:
+        if tmp:
+            shutil.rmtree(tmp)
         log = {"time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "device": device.id, "result": result,
+               "secrets": list(files),
                **{k: image[k] for k in ("product_id", "version", "machine", "build_type", "sha256", "klex_os_commit")}}
         with open(os.path.join(project.root, "build", "provision-log.jsonl"), "a") as f:
             f.write(json.dumps(log) + "\n")

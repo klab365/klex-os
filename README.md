@@ -57,7 +57,8 @@ example in CI. Without a terminal it never asks, it stops with a message.
 | `klex build [config]`     | builds the product                                           | `build/images`   |
 | `klex keys [config]`      | creates the keys of the product once, later checks them      | see below        |
 | `klex release [config]`   | prod build with signed update, SBOM and checksums            | `build/releases` |
-| `klex provision [config]` | loads an image onto a device: `--image`, `--device`, `--yes` | log in `build`   |
+| `klex provision [config]` | loads an image onto a device: `--image`, `--device`, `--secrets`, `--yes` | log in `build`   |
+| `klex logs <device>`      | shows the logs of a device over SSH, `--save` for support    | `build/logs`     |
 | `klex kas <args>`         | runs `kas-container`, e.g. `klex kas shell <config>`         |                  |
 
 `config` is the kas file of the product. If it is missing, klex looks for it and asks only
@@ -139,6 +140,29 @@ The files for `klex provision` are there, too.
 is deleted, writes the image, reads it back and compares it. It never writes to internal
 disks. Every device is logged in `build/provision-log.jsonl`.
 
+`--secrets` also gives the device its own tokens and passwords, no SSH is needed for it:
+
+```bash
+ls secrets/device-001          # one file per secret, only this name is shown and logged
+# mqtt-password  telemetry-token
+./klex provision --secrets secrets/device-001
+```
+
+A file can also contain a 1Password reference (`op://...`). klex refuses secrets that are in
+git. The device moves them to `/data/klex/secrets` at the first start and overwrites the place
+where they were. To change them later without deleting the device, use SSH.
+
+### Logs of a device
+
+```bash
+./klex logs acme-gateway-3f9a2c.local --follow          # .local only works with dev builds
+./klex logs 192.168.1.20 --unit klex-boot-confirm --boot -1
+./klex logs 192.168.1.20 --since "1 hour ago" --save    # journal, slots, services, resources
+```
+
+It needs the private key that belongs to `KLEX_PUB_KEY`. A saved file can contain
+confidential data.
+
 ## Use klex-os in a product
 
 A product is its own repo. The kas file includes the base and a board of klex-os:
@@ -211,12 +235,15 @@ The build stops at once if something required is missing, and lists all mistakes
 | `KLEX_HOSTNAME_PREFIX` | product id | the device adds a suffix: `acme-gateway-3f9a2c`                  |
 | `KLEX_TIMEZONE`        | `UTC`      |                                                                  |
 | `KLEX_SYSTEM_SIZE`     | `1GiB`     | size of a system slot. Cannot be changed on delivered devices    |
+| `KLEX_LOG_SIZE`        | `64M`      | maximum size of the journal                                      |
+| `KLEX_TELEMETRY_URL`   | empty      | server for logs and metrics, see [Logs and metrics](#logs-and-metrics) |
 
-From the environment or `.env`, never in the kas file:
+From the environment or `.env`. The keys never belong into the kas file:
 
 | Variable        | Meaning                                                                             |
 | --------------- | ----------------------------------------------------------------------------------- |
 | `KLEX_PUB_KEY`  | required, public SSH key for root. Several separated by `;`, or a 1Password reference `op://...` |
+| `KLEX_TELEMETRY_URL` | server for logs and metrics, also as `op://...`. A value in the kas file wins     |
 | `KLEX_KEYS_DIR` | directory of the private keys, default `~/.klex/keys`                                |
 | `KLEX_BOOT_PRIVATE_KEY`, `KLEX_UPDATE_PRIVATE_KEY` | private keys for CI, see [Keys in CI](#keys-in-ci)  |
 
@@ -227,6 +254,7 @@ From the environment or `.env`, never in the kas file:
 | Goal                     | How                                                                             |
 | ------------------------ | ------------------------------------------------------------------------------- |
 | more packages            | `IMAGE_INSTALL` in the image recipe                                             |
+| secret of a device       | file in `/data/klex/secrets`, see [Secrets](#secrets)                           |
 | open a port              | file in `/etc/klex/firewall.d`, e.g. `tcp dport 443 accept`                     |
 | keep more data           | file in `/etc/rugix/state`, see `klex.toml` of `klex-rugix-conf`                |
 | Wi-Fi, Bluetooth, ...    | `DISTRO_FEATURES:append = " wifi"` and the packages, they are off by default    |
@@ -238,7 +266,7 @@ From the environment or `.env`, never in the kas file:
 
 | Nr. | Name       | Size   | Content                                       |
 | --- | ---------- | ------ | --------------------------------------------- |
-| 1   | `config`   | 16 MB  | state of Rugix                                |
+| 1   | `config`   | 16 MB  | state of Rugix, secrets until the first start |
 | 2   | `boot-a`   | 64 MB  | signed boot image: kernel, `klex-init`, root hash |
 | 3   | `system-a` | 1 GB   | system, read-only                             |
 | 4   | `boot-b`   | 64 MB  | like 2                                        |
@@ -276,10 +304,54 @@ The system is read-only. These paths survive reboots and updates:
 | Path              | Content                                              |
 | ----------------- | ---------------------------------------------------- |
 | `/data`           | data of the product, host key of SSH in `/data/klex` |
-| `/var/log`        | journal, at most 64 MB                               |
+| `/var/log`        | journal, at most `KLEX_LOG_SIZE`                     |
 | `/etc/machine-id` | identity of the device                               |
 
 They are not reset if an update fails, so an older version must be able to read them.
+
+### Secrets
+
+Tokens and passwords of a device belong into `/data/klex/secrets`, one file each. Only root can
+read the directory. They come from `klex provision --secrets` or later over SSH. A service gets only the ones in its unit, also if it does not run as root:
+
+```ini
+[Unit]
+ConditionPathExists=/data/klex/secrets/mqtt-password
+[Service]
+LoadCredential=mqtt-password:/data/klex/secrets/mqtt-password
+```
+
+The service reads `$CREDENTIALS_DIRECTORY/mqtt-password`. Without the condition, a missing file
+is a failed unit, which undoes an update. Never put secrets into the image or an update.
+
+### Logs and metrics
+
+The journal on the device always works. Sending is an option: with `KLEX_TELEMETRY_URL`, the
+image contains Fluent Bit, which sends the journal and metrics (CPU, memory, disk, network,
+temperature) with OTLP over HTTPS, for example to an OpenTelemetry Collector or Grafana Alloy.
+
+```bitbake
+KLEX_TELEMETRY_URL = "https://otel.example.com"    # a name, not an IP address
+```
+
+It can be set in the kas file, in `.env` or as variable in CI. The address is not a secret: it is
+part of the image and of the board report. Never put a token into it.
+
+Every device needs its own token, it is sent as `Authorization: Bearer`. Without it, nothing
+is sent. The token is never part of the image. Put it into the secrets of the device as
+`telemetry-token` with `klex provision --secrets`, or later over SSH:
+
+```bash
+ssh root@<device> 'umask 077; cat > /data/klex/secrets/telemetry-token
+  systemctl restart klex-telemetry' < token
+```
+
+If the server does not have a certificate of a public CA, put its CA into
+`/data/klex/secrets/telemetry-ca.crt`. Without a connection, up to 64 MB are kept in `/data`, then the
+oldest data is dropped. A server that is not reachable does not undo an update.
+
+A product adds sources with a file in `/etc/klex/telemetry.d`, see `10-system.yaml` of
+`klex-telemetry`. Available plugins: `fluentbit_%.bbappend`.
 
 ## Security
 
@@ -300,6 +372,8 @@ Limits:
 - `/data` is not encrypted.
 - Root can select the other slot, which may contain the previous version.
 - Outgoing connections are not restricted.
+- With `KLEX_TELEMETRY_URL`, the complete journal leaves the device. Software must not log secrets.
+- `/data/klex/secrets` is on the unencrypted `/data`. Use tokens per device that can be revoked.
 
 ## Add a board
 

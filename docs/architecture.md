@@ -130,6 +130,33 @@ stateDiagram-v2
   class V,W,T,H step
 ```
 
+## Logs und Metriken
+
+Das Journal gibt es immer. Der Versand ist eine Option (`KLEX_TELEMETRY_URL`).
+
+```mermaid
+flowchart LR
+  subgraph device["Gerät"]
+    services["Dienste<br/>und Kernel"] --> journal[("Journal<br/>/var/log")]
+    metrics["Metriken<br/>CPU, RAM, Disk,<br/>Netzwerk, Temperatur"]
+    journal --> fb["Fluent Bit<br/>puffert bis 64 MB"]
+    metrics --> fb
+    token[("Secrets<br/>/data/klex/secrets")] -- "nur sein Token" --> fb
+  end
+  prov(["klex provision<br/>--secrets"]) -- "erster Start" --> token
+  journal -- "SSH" --> cli(["klex logs"])
+  fb -. "OTLP über HTTPS" .-> server["Server,<br/>z. B. OpenTelemetry"]
+
+  classDef k fill:#dcfce7,stroke:#16a34a,color:#0f172a
+  classDef d fill:#fef9c3,stroke:#ca8a04,color:#0f172a
+  classDef o fill:#f1f5f9,stroke:#64748b,color:#0f172a
+  classDef frame fill:#ffffff,stroke:#94a3b8,color:#0f172a
+  class fb,cli,prov k
+  class journal,token d
+  class services,metrics,server o
+  class device frame
+```
+
 ## Dev und Prod
 
 | | Dev | Prod |

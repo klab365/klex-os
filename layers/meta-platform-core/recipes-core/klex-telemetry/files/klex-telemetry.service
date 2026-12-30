@@ -1,0 +1,41 @@
+[Unit]
+Description=Send logs and metrics
+After=network.target klex-hostname.service systemd-tmpfiles-setup.service
+RequiresMountsFor=/data
+# Without credentials the device just does not send, this is not an error
+ConditionPathExists=/data/klex/secrets/telemetry-token
+# Never give up. A failed unit would undo an update (klex-boot-confirm), a server
+# that is not reachable must not do that.
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=@LIBEXECDIR@/klex-telemetry
+Restart=always
+RestartSec=30
+User=klex-telemetry
+SupplementaryGroups=systemd-journal
+LoadCredential=telemetry-token:/data/klex/secrets/telemetry-token
+# Optional: without the fallback, systemd would not start the service if the file is missing
+LoadCredential=telemetry-ca.crt:/data/klex/secrets/telemetry-ca.crt
+SetCredential=telemetry-ca.crt:none
+ReadWritePaths=/data/klex/telemetry-buffer
+MemoryMax=128M
+Nice=10
+
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

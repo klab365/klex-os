@@ -6,7 +6,9 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -136,6 +138,61 @@ class ProvisionTest(unittest.TestCase):
             f.write(b"x")
         self.refuse("damaged", yes=True)
         self.assertFalse(self.written())
+
+    def secrets(self, **files):
+        path = os.path.join(self.tmp.name, "secrets")
+        os.makedirs(path, exist_ok=True)
+        for name, content in files.items():
+            with open(os.path.join(path, name.replace("_", "-")), "w") as f:
+                f.write(content)
+        for image, _ in provision.images(self.project):
+            with open(image + "/image.json") as f:
+                info = json.load(f)
+            data = b"klex" * 5000 + bytes(1024 * 1024) + b"end"
+            with open(image + "/image.wic", "wb") as f:
+                f.write(data)
+            info.update(secrets={"offset": 20000, "size": 1024 * 1024}, sha256=hashlib.sha256(data).hexdigest())
+            with open(image + "/image.json", "w") as f:
+                json.dump(info, f)
+
+    def test_secrets(self):
+        self.secrets(my_token="s3cret")
+        out = self.run_it(yes=True, secrets_dir="secrets")
+        self.assertIn("read back and compared", out)
+        self.assertIn("my-token", out)
+        self.assertNotIn("s3cret", out + json.dumps(self.log()))
+        with open(os.path.join(self.tmp.name, "dev1"), "rb") as f:
+            data = f.read()
+        magic, version, size, checksum = data[20000:20512].strip(b"\0").decode().split()
+        archive = data[20512:20512 + int(size)]
+        self.assertEqual(("klex-secrets", "1", hashlib.sha256(archive).hexdigest()), (magic, version, checksum))
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            self.assertEqual(b"s3cret", tar.extractfile("my-token").read())
+        self.assertEqual(b"end", data[-3:])
+        # Nothing is left on the computer, the image stays without secrets
+        self.assertEqual(["images", "provision-log.jsonl"], sorted(os.listdir(os.path.join(self.tmp.name, "build"))))
+        with open(provision.images(self.project)[0][0] + "/image.wic", "rb") as f:
+            self.assertNotIn(b"s3cret", f.read())
+
+    def test_secrets_are_checked_before_writing(self):
+        self.refuse("not a directory", yes=True, secrets_dir="secrets")
+        os.makedirs(os.path.join(self.tmp.name, "secrets"))
+        self.refuse("contains no secrets", yes=True, secrets_dir="secrets")
+        self.secrets(token="")
+        self.refuse("is empty", yes=True, secrets_dir="secrets")
+        self.secrets(token="x" * 1100000)
+        self.refuse("too large", yes=True, secrets_dir="secrets")
+        self.secrets(token="x")
+        subprocess.run(["git", "init", "-q", self.tmp.name], check=True)
+        subprocess.run(["git", "-C", self.tmp.name, "add", "secrets"], check=True)
+        self.refuse("is in git", yes=True, secrets_dir="secrets")
+        self.assertFalse(self.written())
+
+    def test_image_without_space_for_secrets(self):
+        os.makedirs(os.path.join(self.tmp.name, "secrets"))
+        with open(os.path.join(self.tmp.name, "secrets", "token"), "w") as f:
+            f.write("x")
+        self.refuse("no space for secrets", yes=True, secrets_dir="secrets")
 
     def test_board_without_script(self):
         os.remove(os.path.join(self.project.images_dir, "acme-1.0.0-board1-prod", "provision.py"))
@@ -374,9 +431,94 @@ class ProjectTest(unittest.TestCase):
         self.write("compose.yml", "services: {}\n")
         self.assertEqual(["dev.yml", "kas.yml"], Project(self.tmp.name).configs())
 
+    def test_telemetry_url_from_environment(self):
+        project = Project(self.tmp.name)
+        project.env["KLEX_TELEMETRY_URL"] = "https://a.b"
+        command, env = project.kas_command(["build"])
+        self.assertIn("-e KLEX_TELEMETRY_URL", command[2])
+        self.assertEqual("https://a.b", env["KLEX_TELEMETRY_URL"])
+        project.env["KLEX_TELEMETRY_URL"] = ""
+        command, env = project.kas_command(["build"])
+        self.assertNotIn("KLEX_TELEMETRY_URL", command[2])
+        self.assertNotIn("KLEX_TELEMETRY_URL", env)
+
     def test_no_product(self):
         with self.assertRaisesRegex(ui.Abort, "No kas file"):
             Project(self.tmp.name).config(None)
+
+
+class LogsTest(unittest.TestCase):
+    """With a fake ssh that writes down its arguments."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp.name)
+        self.ssh('printf "tar"')
+
+    def ssh(self, command):
+        os.makedirs("bin", exist_ok=True)
+        with open("bin/ssh", "w") as f:
+            f.write('#!/bin/sh\nfor a in "$@"; do printf "%s\\0" "$a"; done > "' + self.tmp.name + '/args"\n' + command + "\n")
+        os.chmod("bin/ssh", 0o755)
+
+    def klex(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        path = os.path.join(self.tmp.name, "bin") + os.pathsep + os.environ["PATH"]
+        with mock.patch.dict(os.environ, PATH=path), redirect_stdout(out), mock.patch("sys.stderr", err):
+            code = main.main(["logs", *args])
+        return code, out.getvalue() + err.getvalue()
+
+    def args(self):
+        with open("args") as f:
+            return f.read().split("\0")[:-1]
+
+    def test_show(self):
+        self.assertEqual(0, self.klex("dev1")[0])
+        self.assertEqual(["--", "root@dev1", "journalctl --no-pager --output=short-iso"], self.args())
+
+    def test_filters_are_quoted_for_the_device(self):
+        self.klex("admin@dev1", "-p", "2222", "-i", "key", "-o", "ConnectTimeout=5", "-u", "a", "-u", "b;reboot", "-b", "-1",
+                  "--since", "1 hour ago", "-n", "5", "-f")
+        self.assertEqual(["-p", "2222", "-i", "key", "-o", "ConnectTimeout=5", "--", "admin@dev1",
+                          "journalctl --no-pager --output=short-iso --unit=a '--unit=b;reboot' --boot=-1 "
+                          "'--since=1 hour ago' --lines=5 --follow"], self.args())
+
+    def test_save(self):
+        code, text = self.klex("dev1", "--save", "--boot")
+        self.assertEqual(0, code)
+        self.assertIn("build/logs/dev1-", text)
+        self.assertIn("journalctl --no-pager --output=short-iso --boot=0 2>", self.args()[-1])
+        files = os.listdir("build/logs")
+        self.assertEqual(1, len(files))
+        with open("build/logs/" + files[0]) as f:
+            self.assertEqual("tar", f.read())
+
+    def test_failed_save_leaves_nothing(self):
+        self.ssh("printf half; exit 255")
+        code, text = self.klex("dev1", "--save")
+        self.assertEqual(1, code)
+        self.assertIn("No SSH connection", text)
+        self.assertEqual([], os.listdir("build/logs"))
+
+    def test_host_is_required_and_never_an_option(self):
+        self.assertIn("host as argument", self.klex()[1])
+        self.assertFalse(os.path.exists("args"))
+        self.assertEqual(1, self.klex("--", "-oProxyCommand=x")[0])
+        self.assertFalse(os.path.exists("args"))
+
+
+class TelemetryUrlTest(unittest.TestCase):
+    def test_url(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "layers", "meta-platform-core", "lib"))
+        self.addCleanup(sys.path.pop, 0)
+        from klex.telemetry import parse
+        self.assertEqual(("otel.example.com", 443, ""), parse("https://otel.example.com"))
+        self.assertEqual(("a.b", 4318, "/x/otlp"), parse("https://a.b:4318/x/otlp/"))
+        for url in ("http://a.b", "https://", "https://10.0.0.1", "https://a.b:0", "https://a.b:70000", "https://u:p@a.b",
+                    "https://a.b/x?y=1", "https://a.b/#x", "https://a.b/$(x)", "https://a.b\n"):
+            self.assertIsNone(parse(url), url)
 
 
 if __name__ == "__main__":

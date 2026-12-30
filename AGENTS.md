@@ -50,6 +50,8 @@ mise run clean                                 # delete the work volume, asks fi
 | start of the verified system  | `recipes-bsp/klex-init`                                             |
 | partitions, Rugix, env config | `recipes-bsp/klex-board`, `files/wic/klex-ab.wks.in`                |
 | confirmation, update check, persistent paths | `recipes-core/klex-rugix-conf`                       |
+| logs and metrics to a server  | `recipes-core/klex-telemetry`, `recipes-extended/fluentbit`, `lib/klex/telemetry.py` |
+| secrets of a device           | `cli/klexcli/secrets.py`, `recipes-core/klex-secrets`, `secrets_place` in `lib/klex/image.py` |
 | firewall, sysctl, mounts      | `recipes-core/klex-hardening`                                       |
 
 Paths are relative to `layers/meta-platform-core`.
@@ -67,7 +69,8 @@ Base and boards
   them into a board layer.
 - klex-os layers are declared under the repo key `klex-os` without `url`: here it is this
   repo, a product adds the `url`. Never rename the key, never use `path: layers/...`.
-- Every image uses `inherit klex-image`. Persistent data belongs in `/data`.
+- Every image uses `inherit klex-image`. Persistent data belongs in `/data`,
+  secrets of a device in `/data/klex/secrets`, never in the image or an update.
 - Pin upstream layers to commits in `kas/base.yml`.
 
 Security
@@ -102,8 +105,12 @@ Repo
 - U-Boot `.cfg` files in `SRC_URI` are read from the layer. Generated options are merged in
   `do_configure:append` of `klex-u-boot.inc`.
 - `KERNEL_EXTRA_FEATURES` of `linux-yocto` is applied last and turns the firewall into modules.
+- Fluent Bit: `tls.verify_hostname` is off by default, an include without a match stops it, and
+  without `retry_limit: no_limits` data is lost. Not every combination of its options compiles.
+- A failed unit undoes an update. Services that depend on the network need `Restart=always` and
+  `StartLimitIntervalSec=0`.
 - Dev and prod builds replace each other in the deploy directory, `klex build` copies them out.
-- The image has no `timeout`, `netstat` or `chrt`, and BusyBox `head` and `tail` need `-n`.
+- The image has no `timeout`, `netstat` or `chrt`, `dd` has no `conv=`, and BusyBox `head` and `tail` need `-n`.
 - Changing the CPUs of the podman machine invalidates the parse cache, the next build can
   report a changed basehash once.
 - The podman machine on macOS caches mounted files for a moment. Do not reuse the name of a

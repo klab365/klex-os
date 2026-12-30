@@ -92,6 +92,10 @@ class Project:
         It appends the runtime args last, so -e KAS_WORK_DIR overrides its default."""
         env = {k: v for k, v in self.env.items() if k not in ("DL_DIR", "SSTATE_DIR", "KAS_WORK_DIR", "KAS_BUILD_DIR")}
         env.update(KLEX_PUB_KEY=self.pub_key(), KAS_CONTAINER_ENGINE="podman", KAS_CONTAINER_IMAGE=self.image)
+        url = self.resolve("KLEX_TELEMETRY_URL", env.pop("KLEX_TELEMETRY_URL", ""))
+        if url:
+            env["KLEX_TELEMETRY_URL"] = url
+            extra = ("-e", "KLEX_TELEMETRY_URL", *extra)
         runtime = ["--name", self.container, "--pids-limit", "-1", "-e", "KLEX_PUB_KEY", "-e", "KAS_WORK_DIR=/yocto",
                    "-e", "DL_DIR=/cache/downloads", "-e", "SSTATE_DIR=/cache/sstate",
                    "-v", self.work + ":/yocto", "-v", self.downloads + ":/cache/downloads", "-v", self.sstate + ":/cache/sstate", *extra]
