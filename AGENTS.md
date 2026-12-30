@@ -50,6 +50,7 @@ mise run clean                                 # delete the work volume, asks fi
 | start of the verified system  | `recipes-bsp/klex-init`                                             |
 | partitions, Rugix, env config | `recipes-bsp/klex-board`, `files/wic/klex-ab.wks.in`                |
 | confirmation, update check, persistent paths | `recipes-core/klex-rugix-conf`                       |
+| logs and metrics to a server  | `recipes-core/klex-telemetry`, `recipes-extended/fluentbit`, `lib/klex/telemetry.py` |
 | firewall, sysctl, mounts      | `recipes-core/klex-hardening`                                       |
 
 Paths are relative to `layers/meta-platform-core`.
@@ -102,6 +103,10 @@ Repo
 - U-Boot `.cfg` files in `SRC_URI` are read from the layer. Generated options are merged in
   `do_configure:append` of `klex-u-boot.inc`.
 - `KERNEL_EXTRA_FEATURES` of `linux-yocto` is applied last and turns the firewall into modules.
+- Fluent Bit: `tls.verify_hostname` is off by default, an include without a match stops it, and
+  without `retry_limit: no_limits` data is lost. Not every combination of its options compiles.
+- A failed unit undoes an update. Services that depend on the network need `Restart=always` and
+  `StartLimitIntervalSec=0`.
 - Dev and prod builds replace each other in the deploy directory, `klex build` copies them out.
 - The image has no `timeout`, `netstat` or `chrt`, and BusyBox `head` and `tail` need `-n`.
 - Changing the CPUs of the podman machine invalidates the parse cache, the next build can

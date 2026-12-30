@@ -1,0 +1,8 @@
+# Metrics of the system: CPU, memory, disk, network and temperature
+pipeline:
+  inputs:
+    - name: node_exporter_metrics
+      tag: metrics.system
+      scrape_interval: 60
+      metrics: cpu,meminfo,loadavg,diskstats,filesystem,netdev,stat,time,uname,thermal_zone,hwmon
+      storage.type: filesystem

@@ -14,6 +14,7 @@ EXTRA_IMAGECMD:ext4 = "-b 4096 -i 8192 -O ^has_journal"
 IMAGE_FEATURES += "ssh-server-dropbear"
 
 CORE_IMAGE_EXTRA_INSTALL += "klex-board klex-hardening klex-hostname klex-rugix-conf klex-ssh-keys os-release tzdata-core"
+CORE_IMAGE_EXTRA_INSTALL += "${@'klex-telemetry' if d.getVar('KLEX_TELEMETRY_URL') else ''}"
 
 # The kernel is in the signed boot image, not in the rootfs
 PACKAGE_EXCLUDE += "kernel-image-*"

@@ -186,6 +186,12 @@ def check(d):
                  "/etc/klex/firewall.nft", "/usr/lib/sysctl.d/90-klex.conf", "/etc/rugix/system.toml", "/etc/rugix/bootstrapping.toml", "/etc/rugix/state/klex.toml"):
         result(slot.resolve(name) is not None, "%s in the system" % name)
 
+    telemetry = d.getVar("KLEX_TELEMETRY_URL")
+    if telemetry:
+        missing = [n for n in ("/usr/bin/fluent-bit", "/usr/libexec/klex-telemetry", "/etc/klex/telemetry.yaml",
+                               "/etc/ssl/certs/ca-certificates.crt") if slot.resolve(n) is None]
+        result(not missing, "logs and metrics are sent", "missing: " + ", ".join(missing) if missing else telemetry)
+
     # SBOM: the parts outside of the rootfs are easily forgotten
     import json
     components = []

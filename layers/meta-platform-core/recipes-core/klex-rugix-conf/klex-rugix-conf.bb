@@ -17,7 +17,8 @@ do_install() {
     install -m 0644 ${S}/klex.toml ${D}${sysconfdir}/rugix/state/
 
     install -d ${D}${systemd_unitdir}/journald.conf.d
-    printf '[Journal]\nStorage=persistent\nSystemMaxUse=64M\nForwardToSyslog=no\n' \
+    # The rate limit is per service, so that a broken one does not push out all other logs
+    printf '[Journal]\nStorage=persistent\nSystemMaxUse=${KLEX_LOG_SIZE}\nForwardToSyslog=no\nRateLimitIntervalSec=30s\nRateLimitBurst=2000\n' \
         > ${D}${systemd_unitdir}/journald.conf.d/10-klex.conf
 
     if [ -n "${KLEX_UPDATE_CERT}" ]; then

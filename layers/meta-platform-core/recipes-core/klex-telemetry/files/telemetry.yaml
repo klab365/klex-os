@@ -1,0 +1,72 @@
+# Fluent Bit: journal and metrics to KLEX_TELEMETRY_URL (OTLP over HTTPS).
+# A product adds more sources with files in /etc/klex/telemetry.d.
+service:
+  flush: 5
+  log_level: warn
+  http_server: off
+  # Offline: keep the data on the disk, try again at least every 5 minutes
+  storage.path: /data/klex/telemetry-buffer
+  storage.max_chunks_up: 16
+  storage.backlog.mem_limit: 8M
+  scheduler.cap: 300
+  # Damaged by a power loss, they would stay on the disk forever
+  storage.delete_irrecoverable_chunks: on
+
+includes:
+  - /etc/klex/telemetry.d/*.yaml
+
+pipeline:
+  inputs:
+    - name: systemd
+      tag: journal
+      db: /data/klex/telemetry-buffer/journal.db
+      storage.type: filesystem
+
+  filters:
+    # Own messages would create new ones as long as the server is not reachable
+    - name: grep
+      match: journal
+      exclude: _SYSTEMD_UNIT ^klex-telemetry\.service$
+
+  outputs:
+    - name: opentelemetry
+      match: "*"
+      host: "@HOST@"
+      port: @PORT@
+      logs_uri: "@PATH@/v1/logs"
+      metrics_uri: "@PATH@/v1/metrics"
+      traces_uri: "@PATH@/v1/traces"
+      header: Authorization Bearer ${KLEX_TOKEN}
+      compress: gzip
+      log_response_payload: off
+      logs_body_key: $MESSAGE
+      logs_body_key_attributes: on
+      tls: on
+      tls.verify: on
+      # Off by default, then the certificate of any other server would be accepted
+      tls.verify_hostname: on
+      tls.ca_file: ${KLEX_CA}
+      retry_limit: no_limits
+      storage.total_limit_size: 64M
+      add_label:
+        - host.name ${KLEX_HOST}
+        - service.name ${IMAGE_ID}
+        - service.version ${IMAGE_VERSION}
+      processors:
+        logs:
+          - name: opentelemetry_envelope
+          - name: content_modifier
+            context: otel_resource_attributes
+            action: upsert
+            key: host.name
+            value: ${KLEX_HOST}
+          - name: content_modifier
+            context: otel_resource_attributes
+            action: upsert
+            key: service.name
+            value: ${IMAGE_ID}
+          - name: content_modifier
+            context: otel_resource_attributes
+            action: upsert
+            key: service.version
+            value: ${IMAGE_VERSION}

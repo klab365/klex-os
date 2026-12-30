@@ -7,6 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 Q=build/qemu
 PORT=${KLEX_QEMU_SSH_PORT:-2222}
+OTLP_PORT=$((PORT + 2))
 DEPLOY=/v/build/tmp/deploy/images/qemuarm64
 mkdir -p "$Q"
 
@@ -15,7 +16,7 @@ step() { printf '\n== %s\n' "$*"; }
 check() { # title expected actual
   if [ "$2" = "$3" ]; then echo "PASS  $1"; else echo "FAIL  $1: expected '$2', got '$3'"; fails=$((fails + 1)); fi
 }
-dev() { ssh -q -i "$Q/ssh" -p "$PORT" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=3 -o StrictHostKeyChecking=no \
+dev() { ssh -q -i "$Q/ssh" -p "$PORT" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=3 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=no \
   -o UserKnownHostsFile=/dev/null root@127.0.0.1 "$@"; }
 volume() { podman run --rm -i --user root --security-opt label=disable -v "$KLEX_VOL_WORK:/v:ro" -v "$PWD/$Q:/q" --entrypoint "$1" "$KAS_CONTAINER_IMAGE" "${@:2}"; }
 boot_id() { dev cat /proc/sys/kernel/random/boot_id 2>/dev/null || true; }
@@ -40,7 +41,20 @@ start_qemu() {
     -chardev "socket,id=console,path=$Q/console,server=on,wait=off,logfile=$Q/serial.log,logappend=on" >"$Q/qemu.log" 2>&1 &
   qemu_pid=$!
 }
-trap stop_qemu EXIT
+receiver_pid=
+stop_receiver() { if [ -n "$receiver_pid" ]; then kill "$receiver_pid" 2>/dev/null || true; wait "$receiver_pid" 2>/dev/null || true; receiver_pid=; fi; }
+start_receiver() { # certificate
+  python3 -B tests/otlp_receiver.py "$OTLP_PORT" "$Q/$1.crt" "$Q/$1.key" test-token "$Q/otlp.bin" 2>"$Q/otlp.log" &
+  receiver_pid=$!
+}
+received() { # text, waits until the server got it
+  for _ in $(seq 60); do
+    if grep -aqF -- "$1" "$Q/otlp.bin"; then echo ok; return; fi
+    sleep 2
+  done
+  echo missing
+}
+trap 'stop_qemu; stop_receiver' EXIT
 
 step "Keys"
 for ca in platform other; do
@@ -52,6 +66,11 @@ for ca in platform other; do
   printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nextendedKeyUsage=codeSigning\n' > "$Q/$ca.ext"
   openssl x509 -req -sha256 -in "$Q/$ca.csr" -CA "$Q/$ca-ca.crt" -CAkey "$Q/$ca-ca.key" -CAcreateserial \
     -out "$Q/$ca.crt" -days 365 -extfile "$Q/$ca.ext" 2>/dev/null
+done
+for name in telemetry.klex.test other.klex.test; do
+  [ ! -f "$Q/$name.crt" ] || continue
+  openssl req -x509 -newkey rsa:2048 -nodes -sha256 -keyout "$Q/$name.key" -out "$Q/$name.crt" -days 3650 \
+    -subj "/CN=$name" -addext "subjectAltName=DNS:$name" 2>/dev/null
 done
 [ -f "$Q/ssh" ] || ssh-keygen -q -t ed25519 -N '' -C klex-test -f "$Q/ssh"
 
@@ -75,6 +94,7 @@ local_conf_header:
     KLEX_UPDATE_CERT = "/repo/$Q/platform-ca.crt"
     KLEX_BOOT_KEY = "/repo/$Q/boot.pem"
     KLEX_PUB_KEY:forcevariable = "$(cat "$Q/ssh.pub")"
+    KLEX_TELEMETRY_URL = "https://telemetry.klex.test:$OTLP_PORT"
     IMAGE_INSTALL:append = " klex-test-fault"
 YML
   if ! mise run kas build "$Q/test-$v.yml" >"$Q/build-$v.log" 2>&1; then
@@ -144,6 +164,43 @@ identity() { dev 'hostname; cat /etc/machine-id'; ssh-keyscan -t rsa -p "$PORT" 
 id1=$(identity)
 echo "$id1" | cut -c1-60
 
+step "Logs over SSH"
+klex_logs() { ./klex logs 127.0.0.1 -p "$PORT" -i "$Q/ssh" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no \
+  -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "$@"; }
+dev 'logger -t klex-test "hello from the device"'
+check "klex logs" ok "$(klex_logs --boot --since "10 min ago" | grep -c 'hello from the device' >/dev/null && echo ok)"
+saved=$(klex_logs --save | sed -n 's/^.*logs: //p')
+check "klex logs --save" ok "$(tar -xOf "$saved" journal.txt.gz | gunzip | grep -c 'hello from the device' >/dev/null && echo ok)"
+check "state of the device is saved" ok "$(tar -xOf "$saved" slots.json | grep -c activeGroup >/dev/null && echo ok)"
+rm -f "$saved"
+
+step "Logs and metrics to a server"
+check "nothing runs without credentials" inactive "$(dev 'systemctl is-active klex-telemetry' || true)"
+: > "$Q/otlp.bin"
+# Trusted, but the certificate of another server
+cat "$Q/telemetry.klex.test.crt" "$Q/other.klex.test.crt" > "$Q/telemetry-ca.crt"
+start_receiver other.klex.test
+dev 'umask 077; mkdir -p /data/klex/telemetry; cat > /data/klex/telemetry/ca.crt' < "$Q/telemetry-ca.crt"
+dev 'umask 077; printf test-token > /data/klex/telemetry/token
+  { cat /etc/hosts; echo "10.0.2.2 telemetry.klex.test"; } > /run/hosts; chmod 644 /run/hosts; mount --bind /run/hosts /etc/hosts
+  systemctl start klex-telemetry; logger -t klex-test "sent while offline"'
+sleep 20
+check "certificate of another server is refused" 0 "$(wc -c < "$Q/otlp.bin" | tr -d ' ')"
+check "for the right reason" ok "$(dev 'journalctl --no-pager -u klex-telemetry' | grep -c 'certificate verify failed' >/dev/null && echo ok)"
+check "service keeps running" active "$(dev 'systemctl is-active klex-telemetry' || true)"
+check "does not run as root" klex-telemetry "$(dev 'stat -c %U /proc/$(systemctl show -p MainPID --value klex-telemetry)')"
+stop_receiver; start_receiver telemetry.klex.test
+dev 'systemctl restart klex-telemetry'
+check "logs from before arrive later" ok "$(received 'sent while offline')"
+dev 'logger -t klex-test "sent while online"'
+check "new logs arrive" ok "$(received 'sent while online')"
+check "metrics arrive" ok "$(received node_memory_MemAvailable_bytes)"
+check "name of the device is included" ok "$(received "$(dev cat /proc/sys/kernel/hostname)")"
+check "token of the device is used" "0" "$(grep -ac token-wrong "$Q/otlp.bin" || true)"
+check "no open port" "" "$(dev "awk 'FNR > 1 && \$4 == \"0A\" { print \$2 }' /proc/net/tcp /proc/net/tcp6" | grep -v ':0016$' | grep -v '^3[56]00007F:0035$' || true)"
+# From here on, the server is not reachable. All updates below have to work without it.
+stop_receiver
+
 step "Rejected updates"
 reject() { # title file
   if install "$2" yes; then r=installed; else r=rejected; fi
@@ -162,6 +219,7 @@ check "back to the old version" 0.1.0 "$(version)"
 step "Healthy update"
 b=$(boot_id); install 0.2.0-signed.rugixb yes || true; wait_reboot "$b"; sleep 45
 check "confirmed automatically" bb "$(groups)"
+check "sending does not disturb the confirmation" active "$(dev 'systemctl is-active klex-telemetry' || true)"
 check "same identity after the update" "$id1" "$(identity)"
 check "data is kept" x "$(dev cat /data/kept)"
 

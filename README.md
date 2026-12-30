@@ -58,6 +58,7 @@ example in CI. Without a terminal it never asks, it stops with a message.
 | `klex keys [config]`      | creates the keys of the product once, later checks them      | see below        |
 | `klex release [config]`   | prod build with signed update, SBOM and checksums            | `build/releases` |
 | `klex provision [config]` | loads an image onto a device: `--image`, `--device`, `--yes` | log in `build`   |
+| `klex logs <device>`      | shows the logs of a device over SSH, `--save` for support    | `build/logs`     |
 | `klex kas <args>`         | runs `kas-container`, e.g. `klex kas shell <config>`         |                  |
 
 `config` is the kas file of the product. If it is missing, klex looks for it and asks only
@@ -139,6 +140,17 @@ The files for `klex provision` are there, too.
 is deleted, writes the image, reads it back and compares it. It never writes to internal
 disks. Every device is logged in `build/provision-log.jsonl`.
 
+### Logs of a device
+
+```bash
+./klex logs acme-gateway-3f9a2c.local --follow          # .local only works with dev builds
+./klex logs 192.168.1.20 --unit klex-boot-confirm --boot -1
+./klex logs 192.168.1.20 --since "1 hour ago" --save    # journal, slots, services, resources
+```
+
+It needs the private key that belongs to `KLEX_PUB_KEY`. A saved file can contain
+confidential data.
+
 ## Use klex-os in a product
 
 A product is its own repo. The kas file includes the base and a board of klex-os:
@@ -211,6 +223,8 @@ The build stops at once if something required is missing, and lists all mistakes
 | `KLEX_HOSTNAME_PREFIX` | product id | the device adds a suffix: `acme-gateway-3f9a2c`                  |
 | `KLEX_TIMEZONE`        | `UTC`      |                                                                  |
 | `KLEX_SYSTEM_SIZE`     | `1GiB`     | size of a system slot. Cannot be changed on delivered devices    |
+| `KLEX_LOG_SIZE`        | `64M`      | maximum size of the journal                                      |
+| `KLEX_TELEMETRY_URL`   | empty      | server for logs and metrics, see [Logs and metrics](#logs-and-metrics) |
 
 From the environment or `.env`, never in the kas file:
 
@@ -276,10 +290,35 @@ The system is read-only. These paths survive reboots and updates:
 | Path              | Content                                              |
 | ----------------- | ---------------------------------------------------- |
 | `/data`           | data of the product, host key of SSH in `/data/klex` |
-| `/var/log`        | journal, at most 64 MB                               |
+| `/var/log`        | journal, at most `KLEX_LOG_SIZE`                     |
 | `/etc/machine-id` | identity of the device                               |
 
 They are not reset if an update fails, so an older version must be able to read them.
+
+### Logs and metrics
+
+The journal on the device always works. Sending is an option: with `KLEX_TELEMETRY_URL`, the
+image contains Fluent Bit, which sends the journal and metrics (CPU, memory, disk, network,
+temperature) with OTLP over HTTPS, for example to an OpenTelemetry Collector or Grafana Alloy.
+
+```bitbake
+KLEX_TELEMETRY_URL = "https://otel.example.com"    # a name, not an IP address
+```
+
+Every device needs its own token, it is sent as `Authorization: Bearer`. Without it, nothing
+is sent. The token is never part of the image:
+
+```bash
+ssh root@<device> 'umask 077; mkdir -p /data/klex/telemetry; cat > /data/klex/telemetry/token
+  systemctl restart klex-telemetry' < token
+```
+
+If the server does not have a certificate of a public CA, put its CA into
+`/data/klex/telemetry/ca.crt`. Without a connection, up to 64 MB are kept in `/data`, then the
+oldest data is dropped. A server that is not reachable does not undo an update.
+
+A product adds sources with a file in `/etc/klex/telemetry.d`, see `10-system.yaml` of
+`klex-telemetry`. Available plugins: `fluentbit_%.bbappend`.
 
 ## Security
 
@@ -300,6 +339,8 @@ Limits:
 - `/data` is not encrypted.
 - Root can select the other slot, which may contain the previous version.
 - Outgoing connections are not restricted.
+- With `KLEX_TELEMETRY_URL`, the complete journal leaves the device. Software must not log secrets.
+- The token for the server is on the unencrypted `/data`. Use one per device that can be revoked.
 
 ## Add a board
 

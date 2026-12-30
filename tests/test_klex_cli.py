@@ -379,5 +379,79 @@ class ProjectTest(unittest.TestCase):
             Project(self.tmp.name).config(None)
 
 
+class LogsTest(unittest.TestCase):
+    """With a fake ssh that writes down its arguments."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp.name)
+        self.ssh('printf "tar"')
+
+    def ssh(self, command):
+        os.makedirs("bin", exist_ok=True)
+        with open("bin/ssh", "w") as f:
+            f.write('#!/bin/sh\nfor a in "$@"; do printf "%s\\0" "$a"; done > "' + self.tmp.name + '/args"\n' + command + "\n")
+        os.chmod("bin/ssh", 0o755)
+
+    def klex(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        path = os.path.join(self.tmp.name, "bin") + os.pathsep + os.environ["PATH"]
+        with mock.patch.dict(os.environ, PATH=path), redirect_stdout(out), mock.patch("sys.stderr", err):
+            code = main.main(["logs", *args])
+        return code, out.getvalue() + err.getvalue()
+
+    def args(self):
+        with open("args") as f:
+            return f.read().split("\0")[:-1]
+
+    def test_show(self):
+        self.assertEqual(0, self.klex("dev1")[0])
+        self.assertEqual(["--", "root@dev1", "journalctl --no-pager --output=short-iso"], self.args())
+
+    def test_filters_are_quoted_for_the_device(self):
+        self.klex("admin@dev1", "-p", "2222", "-i", "key", "-o", "ConnectTimeout=5", "-u", "a", "-u", "b;reboot", "-b", "-1",
+                  "--since", "1 hour ago", "-n", "5", "-f")
+        self.assertEqual(["-p", "2222", "-i", "key", "-o", "ConnectTimeout=5", "--", "admin@dev1",
+                          "journalctl --no-pager --output=short-iso --unit=a '--unit=b;reboot' --boot=-1 "
+                          "'--since=1 hour ago' --lines=5 --follow"], self.args())
+
+    def test_save(self):
+        code, text = self.klex("dev1", "--save", "--boot")
+        self.assertEqual(0, code)
+        self.assertIn("build/logs/dev1-", text)
+        self.assertIn("journalctl --no-pager --output=short-iso --boot=0 2>", self.args()[-1])
+        files = os.listdir("build/logs")
+        self.assertEqual(1, len(files))
+        with open("build/logs/" + files[0]) as f:
+            self.assertEqual("tar", f.read())
+
+    def test_failed_save_leaves_nothing(self):
+        self.ssh("printf half; exit 255")
+        code, text = self.klex("dev1", "--save")
+        self.assertEqual(1, code)
+        self.assertIn("No SSH connection", text)
+        self.assertEqual([], os.listdir("build/logs"))
+
+    def test_host_is_required_and_never_an_option(self):
+        self.assertIn("host as argument", self.klex()[1])
+        self.assertFalse(os.path.exists("args"))
+        self.assertEqual(1, self.klex("--", "-oProxyCommand=x")[0])
+        self.assertFalse(os.path.exists("args"))
+
+
+class TelemetryUrlTest(unittest.TestCase):
+    def test_url(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "layers", "meta-platform-core", "lib"))
+        self.addCleanup(sys.path.pop, 0)
+        from klex.telemetry import parse
+        self.assertEqual(("otel.example.com", 443, ""), parse("https://otel.example.com"))
+        self.assertEqual(("a.b", 4318, "/x/otlp"), parse("https://a.b:4318/x/otlp/"))
+        for url in ("http://a.b", "https://", "https://10.0.0.1", "https://a.b:0", "https://a.b:70000", "https://u:p@a.b",
+                    "https://a.b/x?y=1", "https://a.b/#x", "https://a.b/$(x)", "https://a.b\n"):
+            self.assertIsNone(parse(url), url)
+
+
 if __name__ == "__main__":
     unittest.main()

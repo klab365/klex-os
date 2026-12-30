@@ -59,6 +59,15 @@ def choose(question, options, option_name):
         print("\033[%dA" % len(options), end="")
 
 
+def ask(question, option_name):
+    if not interactive():
+        raise Abort("%s Use %s." % (question, option_name))
+    answer = input("%s " % question).strip()
+    if not answer:
+        raise Abort("Cancelled.")
+    return answer
+
+
 def confirm(question, option="--yes"):
     if not interactive():
         raise Abort("%s Use %s to confirm." % (question, option))
