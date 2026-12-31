@@ -96,7 +96,8 @@ Repo
 - `tests/layers` is only for `test:qemu`, never include it in a product.
 - Work in feature branches, merge with a pull request into `wrynose`. There is no `main`.
 - Never commit `build/`, `.env` or `examples/*/keys/`.
-- Keep README.md, this file, `docs/architecture.md` and `docs/raspberrypi.md` up to date.
+- Keep README.md, this file, `docs/architecture.md` and `docs/machines` up to date. All pages in
+  `docs/machines` have the chapters of its README, a new board gets its own page.
 
 ## Traps
 

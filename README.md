@@ -26,7 +26,7 @@ private klex-os repo and container apps are the next steps.
 - [Use klex-os in a product](#use-klex-os-in-a-product)
 - [How a device works](#how-a-device-works)
 - [Security](#security)
-- [Raspberry Pi 4 and 5](#raspberry-pi-4-and-5)
+- [Machines](#machines)
 - [Add a board](#add-a-board)
 - [Repo layout](#repo-layout)
 - [Tests](#tests)
@@ -379,46 +379,17 @@ Limits:
 - With `KLEX_TELEMETRY_URL`, the complete journal leaves the device. Software must not log secrets.
 - `/data/klex/secrets` is on the unencrypted `/data`. Use tokens per device that can be revoked.
 
-## Raspberry Pi 4 and 5
+## Machines
 
-Details, keys and the plan for the Compute Module (German): [docs/raspberrypi.md](docs/raspberrypi.md)
+Every board has a page (German) with the same chapters: state, hardware, start and updates,
+security, provisioning, tests and files. Overview: [docs/machines](docs/machines/README.md).
 
-```bash
-./klex build examples/raspberrypi5/dev.yml
-./klex provision examples/raspberrypi5/dev.yml    # writes the SD card, asks for the sudo password
-```
-
-For the Raspberry Pi 4, use `examples/raspberrypi4`. If it does not start from the card and
-the green LED stays off, its bootloader is too old: write "Misc utility images > Bootloader >
-SD Card Boot" with the Raspberry Pi Imager to a card and start it once.
-
-| Board          | Machine             | Serial console (115200 baud, 3.3 V)       |
-| -------------- | ------------------- | ----------------------------------------- |
-| Raspberry Pi 5 | `klex-raspberrypi5` | debug connector between the HDMI ports    |
-| Raspberry Pi 4 | `klex-raspberrypi4` | GPIO header: pin 8 TX, pin 10 RX, pin 6 GND |
-
-There is no U-Boot. The firmware in the EEPROM selects the slot with `autoboot.txt` on the
-first partition and starts a new version once (*tryboot*, boot flow `rpi-tryboot`). The boot
-partition of a slot contains `boot.img` with kernel, device trees, `klex-init` and the root
-hash, and its signature `boot.sig`. So updates also replace the device trees.
-
-- **Raspberry Pi 4: the bootloader checks the signature of `boot.img`.** At the first start with
-  the card, the board writes a bootloader with the public part of `boot.pem` into its EEPROM and
-  restarts. Do not disconnect the power then. Afterwards it only starts images signed with this
-  key, so a device with a dev image does not start prod images and vice versa.
-- To load only the bootloader, for example with another key: `klex provision --bootloader`. To
-  undo it: write "Misc utility images > Bootloader > SD Card Boot" with the Raspberry Pi Imager
-  to a card and start it once. A product that does not want it sets `KLEX_BSP_CONFIG_FILES = ""`.
-- **Nothing is burned into the chip.** Somebody with physical access or root can still replace the
-  bootloader. Only burning the key prevents that. klex-os does not do it on the Raspberry Pi 4:
-  it is not possible from an SD card, only over USB after a GPIO was burned as switch for it.
-  For devices that need it, use a Compute Module or a Raspberry Pi 5 (not supported yet).
-- Raspberry Pi 5: the signature is not checked yet.
-- The firmware only supports RSA keys with 2048 bits, `klex keys` creates such a `boot.pem`.
-- Wi-Fi and Bluetooth need firmware with an own license, a product that uses them has to add it.
-
-The machines are in `layers/meta-bsp-raspberrypi/conf/machine`. A variant like the Compute
-Module 5 gets its own machine in the same layer and its own `kas/bsp` file.
+| Machine             | Example                 | State                       | Page |
+| ------------------- | ----------------------- | --------------------------- | ---- |
+| `klex-qemuarm64`    | `examples/qemuarm`      | tested                      | [QEMU arm64](docs/machines/qemuarm64.md) |
+| `klex-raspberrypi4` | `examples/raspberrypi4` | tested on the device        | [Raspberry Pi](docs/machines/raspberrypi.md) |
+| `klex-raspberrypi5` | `examples/raspberrypi5` | only built, signature not checked | [Raspberry Pi](docs/machines/raspberrypi.md) |
+| Compute Module      |                         | planned                     | [Raspberry Pi](docs/machines/raspberrypi.md) |
 
 ## Add a board
 
@@ -437,7 +408,8 @@ U-Boot environment config, Rugix config and login console from a few values.
    - `provision.py`, which loads images onto the board, and `KLEX_BSP_PROVISION` in `layer.conf`
 3. Create `examples/<board>/kas.yml` and `dev.yml` and build them. The build stops at
    everything that is missing and says how to fix it.
-4. Test update, fallback, a broken kernel and power loss on the device. The build cannot
+4. Write `docs/machines/<board>.md` with the chapters of [docs/machines](docs/machines/README.md).
+5. Test update, fallback, a broken kernel and power loss on the device. The build cannot
    prove how the hardware behaves.
 
 | When               | Checks of the build                                                               |
@@ -472,7 +444,7 @@ klex-os/
 │   └── meta-bsp-<board>/       only what is special about a board
 ├── examples/<board>/           an example product per board
 ├── tests/
-├── docs/architecture.md
+├── docs/architecture.md, docs/machines/  one page per board family
 └── mise.toml                   tools and tasks for working on klex-os
 ```
 
