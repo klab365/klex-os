@@ -16,8 +16,8 @@ device          signed boot image + verified system, twice (A/B) + data
 Diagrams (German): [docs/architecture.md](docs/architecture.md)
 
 **Status:** everything below is tested on QEMU arm64. On a Raspberry Pi 4, start,
-signatures, updates and fallback are tested with a dev image, power loss and prod images
-not yet. The
+signatures and updates are tested with dev and prod images, the fallback after all kinds of
+faults with dev, power loss with prod. The
 image for the Raspberry Pi 5 is only built. The use from a separate product repo with the
 private klex-os repo and container apps are the next steps.
 
@@ -408,7 +408,9 @@ hash, and its signature `boot.sig`. So updates also replace the device trees.
   undo it: write "Misc utility images > Bootloader > SD Card Boot" with the Raspberry Pi Imager
   to a card and start it once. A product that does not want it sets `KLEX_BSP_CONFIG_FILES = ""`.
 - **Nothing is burned into the chip.** Somebody with physical access or root can still replace the
-  bootloader. Only burning the key prevents that, which klex-os does not support yet.
+  bootloader. Only burning the key prevents that. klex-os does not do it on the Raspberry Pi 4:
+  it is not possible from an SD card, only over USB after a GPIO was burned as switch for it.
+  For devices that need it, use a Compute Module or a Raspberry Pi 5 (not supported yet).
 - Raspberry Pi 5: the signature is not checked yet.
 - The firmware only supports RSA keys with 2048 bits, `klex keys` creates such a `boot.pem`.
 - Wi-Fi and Bluetooth need firmware with an own license, a product that uses them has to add it.
