@@ -7,11 +7,14 @@ Raspberry Pi 4, Raspberry Pi 5 and Compute Module. Structure of this page: [mach
 | | Pi 4 | Pi 5 | Compute Module with eMMC |
 |---|---|---|---|
 | Machine | `klex-raspberrypi4` | `klex-raspberrypi5` | none yet |
-| Image | tested on the device | built, not tested | planned |
+| Image | tested on the device | builds, but did not boot in the hardware test | planned |
 | A/B updates with fallback | tested | not tested | planned |
 | Signature of the boot image | checked, tested | not checked yet | planned |
 | Provisioning | SD card | SD card | planned: USB with `rpiboot` |
 | Key in the chip | not intended, see [Security](#4-security) | planned | planned |
+
+Raspberry Pi OS Lite booted with Ethernet on the same Pi 5 and EEPROM, but from a different
+SD card. The cause of the klex-os boot failure is not confirmed.
 
 The Compute Module still needs a machine, a file in `kas/bsp` and a `provision.py` that calls
 `rpiboot`. There is no machine for the Compute Module Lite with SD card yet either.
