@@ -381,6 +381,8 @@ Limits:
 
 ## Raspberry Pi 4 and 5
 
+Details, keys and the plan for the Compute Module (German): [docs/raspberrypi.md](docs/raspberrypi.md)
+
 ```bash
 ./klex build examples/raspberrypi5/dev.yml
 ./klex provision examples/raspberrypi5/dev.yml    # writes the SD card, asks for the sudo password
