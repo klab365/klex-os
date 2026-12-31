@@ -1,141 +1,141 @@
 # Raspberry Pi
 
-Raspberry Pi 4, Raspberry Pi 5 und Compute Module. Struktur der Seite: [Maschinen](README.md).
+Raspberry Pi 4, Raspberry Pi 5 and Compute Module. Structure of this page: [machines](README.md).
 
-## 1. Stand
+## 1. State
 
-| | Pi 4 | Pi 5 | Compute Module mit eMMC |
+| | Pi 4 | Pi 5 | Compute Module with eMMC |
 |---|---|---|---|
-| Maschine | `klex-raspberrypi4` | `klex-raspberrypi5` | noch keine |
-| Image | auf dem Gerät getestet | gebaut, nicht getestet | geplant |
-| A/B-Updates mit Rückfall | getestet | nicht getestet | geplant |
-| Signatur des Boot-Images | wird geprüft, getestet | noch nicht | geplant |
-| Einrichten | SD-Karte | SD-Karte | geplant: USB mit `rpiboot` |
-| Schlüssel im Chip | nicht vorgesehen, siehe [Security](#4-security) | geplant | geplant |
+| Machine | `klex-raspberrypi4` | `klex-raspberrypi5` | none yet |
+| Image | tested on the device | built, not tested | planned |
+| A/B updates with fallback | tested | not tested | planned |
+| Signature of the boot image | checked, tested | not checked yet | planned |
+| Provisioning | SD card | SD card | planned: USB with `rpiboot` |
+| Key in the chip | not intended, see [Security](#4-security) | planned | planned |
 
-Für das Compute Module fehlen eine Maschine, eine Datei in `kas/bsp` und eine `provision.py`, die
-`rpiboot` aufruft. Auch für das Compute Module Lite mit SD-Karte gibt es noch keine Maschine.
+The Compute Module still needs a machine, a file in `kas/bsp` and a `provision.py` that calls
+`rpiboot`. There is no machine for the Compute Module Lite with SD card yet either.
 
 ## 2. Hardware
 
-| | Pi 4 | Pi 5 | Compute Module mit eMMC |
+| | Pi 4 | Pi 5 | Compute Module with eMMC |
 |---|---|---|---|
-| Speicher | SD-Karte | SD-Karte | eMMC, fest verbaut |
-| Bootloader | EEPROM, ein Teil in `boot.img` | EEPROM | EEPROM |
-| Konsole, 115200 Baud, 3,3 V | GPIO-Leiste: Pin 6 GND, 8 TX, 10 RX | Debug-Anschluss zwischen den HDMI-Buchsen | je nach Trägerboard |
-| Watchdog | `/dev/watchdog0` | `/dev/watchdog0` | offen |
+| Storage | SD card | SD card | eMMC, soldered |
+| Bootloader | EEPROM, a part in `boot.img` | EEPROM | EEPROM |
+| Console, 115200 baud, 3.3 V | GPIO header: pin 6 GND, 8 TX, 10 RX | debug connector between the HDMI ports | depends on the carrier board |
+| Watchdog | `/dev/watchdog0` | `/dev/watchdog0` | open |
 
-Nicht im Image: Grafik, WLAN und Bluetooth. Die Firmware für WLAN und Bluetooth hat eine eigene
-Lizenz, ein Produkt muss sie selbst hinzufügen.
+Not in the image: graphics, Wi-Fi and Bluetooth. The firmware for Wi-Fi and Bluetooth has an own
+license, a product has to add it itself.
 
-## 3. Start und Updates
+## 3. Start and updates
 
-Es gibt kein U-Boot. Der Bootloader im EEPROM wählt den Slot über `autoboot.txt` (*tryboot*).
+There is no U-Boot. The bootloader in the EEPROM selects the slot with `autoboot.txt` (*tryboot*).
 
-| Nr. | Partition | Inhalt |
+| Nr. | Partition | Content |
 |---|---|---|
-| 1 | config | `autoboot.txt`, Zustand von Rugix, Secrets bis zum ersten Start, beim Pi 4 der Bootloader |
-| 2 | boot A | `boot.img` und Signatur `boot.sig` |
-| 3 | boot B | wie 2 |
-| 4 | system A | dm-verity, nur lesbar |
-| 5 | system B | wie 4 |
-| 6 | data | alles Dauerhafte |
+| 1 | config | `autoboot.txt`, state of Rugix, secrets until the first start, on the Pi 4 the bootloader |
+| 2 | boot A | `boot.img` and its signature `boot.sig` |
+| 3 | boot B | like 2 |
+| 4 | system A | dm-verity, read-only |
+| 5 | system B | like 4 |
+| 6 | data | everything persistent |
 
-- `boot.img` enthält Kernel, Device Trees, `klex-init`, die Prüfsumme des Systems und beim Pi 4
-  einen Teil der Firmware. Ein Update ersetzt das alles.
-- Ein Update wird genau einmal gestartet, ohne Bestätigung geht es zurück.
-- Ist die Signatur falsch, startet der Bootloader gleich den bestätigten Slot.
-- Updates ersetzen den Bootloader im EEPROM nicht.
+- `boot.img` contains the kernel, device trees, `klex-init`, the root hash of the system and on the
+  Pi 4 a part of the firmware. An update replaces all of it.
+- An update is started exactly once, without confirmation the old version comes back.
+- If the signature is wrong, the bootloader directly starts the confirmed slot.
+- Updates do not replace the bootloader in the EEPROM.
 
 ## 4. Security
 
-### Vertrauenskette
+### Chain of trust
 
 ```mermaid
 flowchart LR
-  eeprom["Bootloader im EEPROM<br/>öffentlicher Schlüssel"] -- "prüft Signatur<br/>(nur Pi 4)" --> boot["boot.img<br/>Kernel, klex-init, Prüfsumme"]
+  eeprom["Bootloader in the EEPROM<br/>public key"] -- "verifies signature<br/>(only Pi 4)" --> boot["boot.img<br/>kernel, klex-init, root hash"]
   boot -- "dm-verity" --> system["System"]
 ```
 
-Der Anfang der Kette, der Bootloader im EEPROM, ist nicht im Chip verankert.
+The start of the chain, the bootloader in the EEPROM, is not anchored in the chip.
 
-### Schlüssel
+### Keys
 
 | | dev | prod |
 |---|---|---|
-| Schlüssel | öffentlich, im Repo | eigener `boot.pem` aus `klex keys`, RSA 2048 |
-| Wo der öffentliche Teil liegt (Pi 4) | im EEPROM | im EEPROM |
-| Der Pi 4 startet danach | nur Images mit dem dev-Schlüssel | nur Images dieses Produkts |
+| Key | public, in the repo | own `boot.pem` of `klex keys`, RSA 2048 |
+| Where the public part is (Pi 4) | in the EEPROM | in the EEPROM |
+| Afterwards, the Pi 4 starts | only images with the dev key | only images of this product |
 
-Die Firmware kann nur RSA 2048. Geht `boot.pem` verloren, sind keine Updates mehr möglich, die das
-Gerät startet.
+The firmware only supports RSA 2048. If `boot.pem` is lost, no more updates are possible that the
+device starts.
 
-### Angriffe
+### Attacks
 
-| Angriff | Pi 4 | Pi 5 | mit Schlüssel im Chip |
+| Attack | Pi 4 | Pi 5 | with the key in the chip |
 |---|---|---|---|
-| Kernel verändert | abgewehrt | nicht abgewehrt | abgewehrt |
-| System verändert | abgewehrt | nur solange der Kernel unverändert ist | abgewehrt |
-| Bootloader mit eigener Karte ersetzt | nicht abgewehrt | nicht abgewehrt | abgewehrt |
-| Bootloader mit Root-Rechten ersetzt | nicht abgewehrt | nicht abgewehrt | abgewehrt |
+| Changed kernel | prevented | not prevented | prevented |
+| Changed system | prevented | only as long as the kernel is unchanged | prevented |
+| Bootloader replaced with another card | not prevented | not prevented | prevented |
+| Bootloader replaced by root | not prevented | not prevented | prevented |
 
-### Schlüssel im Chip brennen
+### Burn the key into the chip
 
-klex-os **brennt nichts**. Brennen ist endgültig: Der Schlüssel kann nie mehr geändert werden, und
-der Bootloader lässt sich danach nur noch über USB retten.
+klex-os **burns nothing**. Burning is final: the key can never be changed again, and the bootloader
+can only be repaired over USB afterwards.
 
-Beim Pi 4 ist es nicht vorgesehen. Es geht dort nicht von der SD-Karte, sondern nur über USB,
-nachdem ein GPIO-Pin als Schalter dafür gebrannt wurde. Für Geräte, die diesen Schutz brauchen,
-eignen sich Pi 5 oder Compute Module besser.
+It is not intended for the Pi 4. There it does not work from the SD card, only over USB after a
+GPIO pin was burned as switch for it. For devices that need this protection, a Pi 5 or a Compute
+Module is a better choice.
 
-## 5. Einrichten
+## 5. Provisioning
 
-### Pi 4 und Pi 5 mit SD-Karte
+### Pi 4 and Pi 5 with SD card
 
 ```bash
 ./klex build examples/raspberrypi4/dev.yml
 ./klex provision examples/raspberrypi4/dev.yml --image dev
 ```
 
-Karte in den Pi stecken und einschalten. Für den Pi 5 `examples/raspberrypi5` nehmen. Beim ersten
-Start **nicht den Strom abziehen**:
+Insert the card and switch the Pi on. For the Pi 5, use `examples/raspberrypi5`. **Do not
+disconnect the power** during the first start:
 
-1. Nur Pi 4: `recovery.bin` schreibt den Bootloader mit dem Schlüssel ins EEPROM, benennt sich in
-   `recovery.000` um, damit das nur einmal passiert, und startet neu.
-2. klex-os legt die fehlenden Partitionen an und startet.
+1. Only Pi 4: `recovery.bin` writes the bootloader with the key into the EEPROM, renames itself to
+   `recovery.000`, so that it happens only once, and restarts.
+2. klex-os creates the missing partitions and starts.
 
-| Aufgabe (Pi 4) | So geht es |
+| Task (Pi 4) | How |
 |---|---|
-| Zwischen dev und prod wechseln | Karte neu schreiben, der erste Start übernimmt den Schlüssel |
-| Nur den Bootloader laden | `klex provision --bootloader` |
-| Bootloader zurücksetzen | Raspberry Pi Imager: Misc utility images > Bootloader > SD Card Boot, einmal starten |
-| Bootloader nicht verändern | `KLEX_BSP_CONFIG_FILES = ""` im Produkt |
+| Change between dev and prod | write the card again, the first start loads the key |
+| Load only the bootloader | `klex provision --bootloader` |
+| Reset the bootloader | Raspberry Pi Imager: Misc utility images > Bootloader > SD Card Boot, start it once |
+| Do not change the bootloader | `KLEX_BSP_CONFIG_FILES = ""` in the product |
 
-| Problem | Lösung |
+| Problem | Solution |
 |---|---|
-| Pi 4 startet nicht, grüne LED bleibt aus | Bootloader ist zu alt: wie oben zurücksetzen, das aktualisiert ihn |
-| Raspberry Pi OS startet nicht mehr | Bootloader zurücksetzen |
-| Raspberry Pi Imager kann die Karte nicht aushängen | `diskutil unmountDisk force /dev/diskN` |
+| Pi 4 does not start, the green LED stays off | the bootloader is too old: reset it as above, this also updates it |
+| Raspberry Pi OS does not start anymore | reset the bootloader |
+| Raspberry Pi Imager cannot unmount the card | `diskutil unmountDisk force /dev/diskN` |
 
-### Compute Module mit eMMC (geplant)
+### Compute Module with eMMC (planned)
 
-1. Jumper für den USB-Modus (`nRPIBOOT`) auf dem Trägerboard setzen, USB-Kabel anschließen.
-2. `rpiboot` startet das Modul über USB, der eMMC erscheint als Laufwerk.
-3. `klex provision` schreibt das Image. Auch der Bootloader mit dem Schlüssel kommt über USB,
-   `recovery.bin` wirkt beim eMMC nicht.
+1. Set the jumper for the USB mode (`nRPIBOOT`) on the carrier board, connect the USB cable.
+2. `rpiboot` starts the module over USB, the eMMC appears as disk.
+3. `klex provision` writes the image. The bootloader with the key also comes over USB,
+   `recovery.bin` has no effect with eMMC.
 
-## 6. Testen
+## 6. Tests
 
-`tests/rpi.sh` prüft Updates, Rückfall und Signaturen auf einem echten Gerät mit dev-Image. Die
-Vorbereitung steht im Kommentar der Datei. Von Hand: Stromausfall und das prod-Image.
+`tests/rpi.sh` tests updates, fallback and signatures on a real device with a dev image. The
+comment in the file describes the preparation. By hand: power loss and the prod image.
 
-## 7. Dateien
+## 7. Files
 
-| Thema | Ort |
+| Topic | Place |
 |---|---|
-| Werte der Boards | `kas/bsp/raspberrypi4.yml`, `kas/bsp/raspberrypi5.yml` |
-| Maschinen, Kernel, Bootloader, `provision.py` | `layers/meta-bsp-raspberrypi` |
-| `boot.img`, Signatur, Prüfungen | `layers/meta-platform-core/lib/klex/tryboot.py` |
-| Partitionen | `files/wic/klex-ab-tryboot.wks.in` und `recipes-bsp/klex-board` in `meta-platform-core` |
+| Values of the boards | `kas/bsp/raspberrypi4.yml`, `kas/bsp/raspberrypi5.yml` |
+| Machines, kernel, bootloader, `provision.py` | `layers/meta-bsp-raspberrypi` |
+| `boot.img`, signature, checks | `layers/meta-platform-core/lib/klex/tryboot.py` |
+| Partitions | `files/wic/klex-ab-tryboot.wks.in` and `recipes-bsp/klex-board` in `meta-platform-core` |
 | Tests | `tests/rpi.sh`, `tests/make_rpi_boot_images.py` |
-| Beispiele | `examples/raspberrypi4`, `examples/raspberrypi5` |
+| Examples | `examples/raspberrypi4`, `examples/raspberrypi5` |

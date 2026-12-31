@@ -13,7 +13,7 @@ klex-os         base (distro klex) + board support + klex command
 device          signed boot image + verified system, twice (A/B) + data
 ```
 
-Diagrams (German): [docs/architecture.md](docs/architecture.md)
+Diagrams: [docs/architecture.md](docs/architecture.md)
 
 **Status:** everything below is tested on QEMU arm64. On a Raspberry Pi 4, start,
 signatures and updates are tested with dev and prod images, the fallback after all kinds of
@@ -381,7 +381,7 @@ Limits:
 
 ## Machines
 
-Every board has a page (German) with the same chapters: state, hardware, start and updates,
+Every board has a page with the same chapters: state, hardware, start and updates,
 security, provisioning, tests and files. Overview: [docs/machines](docs/machines/README.md).
 
 | Machine             | Example                 | State                       | Page |

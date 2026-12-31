@@ -92,6 +92,8 @@ klex
 - Incompatible changes to `cli/klexcli/board.py` increase `CONTRACT`.
 
 Repo
+- Write everything in simple English: documentation, comments, messages, commits and pull requests,
+  also if the user writes in another language.
 - `examples/<board>/kas.yml` is the prod build, `dev.yml` adds the dev flavour.
 - `tests/layers` is only for `test:qemu`, never include it in a product.
 - Work in feature branches, merge with a pull request into `wrynose`. There is no `main`.

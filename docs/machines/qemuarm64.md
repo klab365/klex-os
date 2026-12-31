@@ -1,97 +1,97 @@
 # QEMU arm64
 
-Virtuelles Board zum Entwickeln und Testen und die Referenz für Boards mit U-Boot.
-Struktur der Seite: [Maschinen](README.md).
+Virtual board for development and tests, and the reference for boards with U-Boot.
+Structure of this page: [machines](README.md).
 
-## 1. Stand
+## 1. State
 
 | | `klex-qemuarm64` |
 |---|---|
-| Image | getestet |
-| A/B-Updates mit Rückfall | getestet |
-| Signatur des Boot-Images | wird geprüft, getestet |
-| Einrichten | `klex provision` auf eine virtuelle Disk |
-| Schlüssel im Chip | nicht möglich, es gibt keinen Chip |
+| Image | tested |
+| A/B updates with fallback | tested |
+| Signature of the boot image | checked, tested |
+| Provisioning | `klex provision` to a virtual disk |
+| Key in the chip | not possible, there is no chip |
 
 ## 2. Hardware
 
 | | |
 |---|---|
-| Speicher | virtuelle Disk `vda`, dazu Flash für U-Boot und seine Umgebung |
-| Konsole | `ttyAMA0`, direkt im Terminal |
-| Watchdog | `i6300esb`, wird von U-Boot gestartet |
-| Netzwerk | SSH über Port 2222 auf dem eigenen Rechner |
+| Storage | virtual disk `vda`, and flash for U-Boot and its environment |
+| Console | `ttyAMA0`, directly in the terminal |
+| Watchdog | `i6300esb`, started by U-Boot |
+| Network | SSH on port 2222 of your computer |
 
-## 3. Start und Updates
+## 3. Start and updates
 
-U-Boot wählt den Slot. Welcher gültig ist, steht in der U-Boot-Umgebung im Flash, in zwei Kopien
-gegen Stromausfall.
+U-Boot selects the slot. The confirmed one is stored in the U-Boot environment in the flash, in
+two copies because of power loss.
 
-| Nr. | Partition | Inhalt |
+| Nr. | Partition | Content |
 |---|---|---|
-| 1 | config | Zustand von Rugix, Secrets bis zum ersten Start |
-| 2 | boot A | `fitImage`, signiert |
-| 3 | system A | dm-verity, nur lesbar |
-| 4 | boot B | wie 2 |
-| 5 | system B | wie 3 |
-| 6 | data | alles Dauerhafte |
+| 1 | config | state of Rugix, secrets until the first start |
+| 2 | boot A | `fitImage`, signed |
+| 3 | system A | dm-verity, read-only |
+| 4 | boot B | like 2 |
+| 5 | system B | like 3 |
+| 6 | data | everything persistent |
 
-- Ein Update wird genau einmal gestartet, ohne Bestätigung geht es zurück.
-- Ist die Signatur falsch, startet U-Boot neu und nimmt den bestätigten Slot.
-- Updates ersetzen U-Boot nicht.
+- An update is started exactly once, without confirmation the old version comes back.
+- If the signature is wrong, U-Boot resets and takes the confirmed slot.
+- Updates do not replace U-Boot.
 
 ## 4. Security
 
-### Vertrauenskette
+### Chain of trust
 
 ```mermaid
 flowchart LR
-  uboot["U-Boot<br/>öffentlicher Schlüssel eingebaut"] -- "prüft Signatur" --> boot["fitImage<br/>Kernel, klex-init, Prüfsumme"]
+  uboot["U-Boot<br/>public key built in"] -- "verifies signature" --> boot["fitImage<br/>kernel, klex-init, root hash"]
   boot -- "dm-verity" --> system["System"]
 ```
 
-Der Anfang der Kette, U-Boot selbst, wird nicht geprüft.
+The start of the chain, U-Boot itself, is not verified.
 
-### Schlüssel
+### Keys
 
 | | dev | prod |
 |---|---|---|
-| Schlüssel | öffentlich, im Repo | eigener `boot.pem` aus `klex keys`, RSA 4096 |
-| Wo der öffentliche Teil liegt | in U-Boot | in U-Boot |
+| Key | public, in the repo | own `boot.pem` of `klex keys`, RSA 4096 |
+| Where the public part is | in U-Boot | in U-Boot |
 
-### Angriffe
+### Attacks
 
-| Angriff | Schutz |
+| Attack | Protection |
 |---|---|
-| Kernel oder System verändert | abgewehrt |
-| Boot-Befehl in der U-Boot-Umgebung verändert | abgewehrt, nur die zwei Variablen für den Slot werden gelesen |
-| Start über die Konsole unterbrechen | in prod abgewehrt |
-| U-Boot ersetzt | nicht abgewehrt |
+| Changed kernel or system | prevented |
+| Changed boot command in the U-Boot environment | prevented, only the two variables of the slot are read |
+| Interrupt the start on the console | prevented in prod |
+| Replaced U-Boot | not prevented |
 
-## 5. Einrichten
+## 5. Provisioning
 
 ```bash
 ./klex build examples/qemuarm/dev.yml
-mise run qemu                      # richtet die Disk ein und startet, beenden: Ctrl-A, X
-mise run qemu --reset              # mit neuer, leerer Disk
+mise run qemu                      # prepares the disk and starts, quit: Ctrl-A, X
+mise run qemu --reset              # with a new, empty disk
 ```
 
-| Problem | Lösung |
+| Problem | Solution |
 |---|---|
-| `QEMU is running` | das laufende QEMU beenden: Ctrl-A, X |
-| Port 2222 ist belegt | `KLEX_QEMU_SSH_PORT` setzen |
+| `QEMU is running` | quit the running QEMU: Ctrl-A, X |
+| Port 2222 is in use | set `KLEX_QEMU_SSH_PORT` |
 
-## 6. Testen
+## 6. Tests
 
-`mise run test:qemu` baut zwei prod-Images und prüft Start, Updates, Rückfall, Angriffe und
-Stromausfall. Von Hand ist nichts nötig.
+`mise run test:qemu` builds two prod images and tests start, updates, fallback, attacks and power
+loss. Nothing has to be tested by hand.
 
-## 7. Dateien
+## 7. Files
 
-| Thema | Ort |
+| Topic | Place |
 |---|---|
-| Werte des Boards | `kas/bsp/qemuarm64.yml` |
-| Maschine, U-Boot, Kernel, `provision.py` | `layers/meta-bsp-qemuarm64` |
-| Start von QEMU | `tests/qemu-vm.sh`, `tests/qemu-run.sh` |
+| Values of the board | `kas/bsp/qemuarm64.yml` |
+| Machine, U-Boot, kernel, `provision.py` | `layers/meta-bsp-qemuarm64` |
+| Start of QEMU | `tests/qemu-vm.sh`, `tests/qemu-run.sh` |
 | Tests | `tests/qemu.sh` |
-| Beispiel | `examples/qemuarm` |
+| Example | `examples/qemuarm` |
