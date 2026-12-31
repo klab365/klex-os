@@ -241,6 +241,7 @@ The build stops at once if something required is missing, and lists all mistakes
 | `KLEX_LOG_SIZE`        | `64M`      | maximum size of the journal                                      |
 | `KLEX_TELEMETRY_URL`   | empty      | server for logs and metrics, see [Logs and metrics](#logs-and-metrics) |
 | `KLEX_APP_RUNTIMES`    | empty      | kinds of apps that can be installed, only `binary` so far, see [Apps](#apps) |
+| `KLEX_APP_CERT`        | empty      | certificate for apps, separate from updates of the system        |
 
 From the environment or `.env`. The keys never belong into the kas file:
 
@@ -281,17 +282,22 @@ should be static, e.g. Go with `CGO_ENABLED=0` or Rust with musl. Otherwise it d
 libraries of the system, and glibc must not be older than the one it was built with.
 
 `tests/apps/hello` is a complete example. It is packed and signed with `rugix-bundler`, which exists
-for Linux, and with the same key as the updates of the system:
+for Linux:
 
 ```bash
 rugix-bundler apps pack binary --app hello --service hello.service hello hello-unsigned.rugixb
-rugix-bundler signatures sign hello-unsigned.rugixb update.crt update.key hello.rugixb
-ssh root@<device> rugix-ctrl apps install - < hello.rugixb
+rugix-bundler signatures sign hello-unsigned.rugixb app-signer.crt app-signer.key hello.rugixb
+ssh root@<device> klex-app-install - < hello.rugixb
 ssh root@<device> rugix-ctrl apps logs hello
 ```
 
 - Use `Type=notify` in the service. An app update is only undone if the start of the service fails.
   With `Type=simple`, a program that crashes right after its start counts as started.
+- The product decides whose apps are accepted: `KLEX_APP_CERT` is the CA certificate for apps, for
+  example `KLEX_APP_CERT := "${LAYERDIR}/files/app-ca.crt"` in the `layer.conf` of the product. The
+  app team can own this CA. It cannot sign updates of the system with it. Several teams can each get
+  their own signer certificate from it. Without `KLEX_APP_CERT`, apps are signed with the key for updates.
+- A changed `KLEX_APP_CERT` needs an update of the system.
 - Data belongs into `${DATA_DIR}`, it is kept in updates.
 - A failed app also undoes an update of the system that is not confirmed yet.
 
@@ -408,8 +414,8 @@ Limits:
 - `/data` is not encrypted, on purpose: the base stays simple. Planned as option for boards with a
   TPM: Rugix can encrypt it with a key in the TPM (`luks2-tpm2`). A key in a file on the same disk
   would not protect anything.
-- Apps run as root if their service does not set another user, and are signed with the key for
-  updates of the system. Whoever can sign apps can also sign updates.
+- Apps run as root if their service does not set another user. `KLEX_APP_CERT` separates the keys, it does
+  not isolate a malicious app. Without it, whoever can sign apps can also sign updates.
 - Root can select the other slot, which may contain the previous version.
 - Outgoing connections are not restricted.
 - With `KLEX_TELEMETRY_URL`, the complete journal leaves the device. Software must not log secrets.

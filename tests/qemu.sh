@@ -57,7 +57,7 @@ received() { # text, waits until the server got it
 trap 'stop_qemu; stop_receiver' EXIT
 
 step "Keys"
-for ca in platform other; do
+for ca in platform other apps; do
   [ ! -f "$Q/$ca.crt" ] || continue
   openssl ecparam -name prime256v1 -genkey -noout -out "$Q/$ca-ca.key"
   openssl req -x509 -new -sha256 -key "$Q/$ca-ca.key" -out "$Q/$ca-ca.crt" -days 3650 -subj "/CN=klex test $ca CA"
@@ -92,6 +92,7 @@ local_conf_header:
   zz-test: |
     KLEX_PRODUCT_VERSION:forcevariable = "$v"
     KLEX_UPDATE_CERT = "/repo/$Q/platform-ca.crt"
+    KLEX_APP_CERT = "/repo/$Q/apps-ca.crt"
     KLEX_BOOT_KEY = "/repo/$Q/boot.pem"
     KLEX_PUB_KEY:forcevariable = "$(cat "$Q/ssh.pub")"
     KLEX_TELEMETRY_URL = "https://telemetry.klex.test:$OTLP_PORT"
@@ -121,9 +122,11 @@ rm -f "$Q"/app-*.rugixb
 volume sh -euc 'b=$(find /v/build/tmp/work/*/rugix-bundler-native /v/build/tmp/sysroots-components -name rugix-bundler -type f | head -n 1)
   for v in 1 2 broken; do
     "$b" apps pack binary --app hello --service /q/app-$v/hello.service /q/app-$v/hello /q/app-$v-unsigned.rugixb
-    "$b" signatures sign /q/app-$v-unsigned.rugixb /q/platform.crt /q/platform.key /q/app-$v.rugixb
+    "$b" signatures sign /q/app-$v-unsigned.rugixb /q/apps.crt /q/apps.key /q/app-$v.rugixb
   done
-  "$b" signatures sign /q/app-1-unsigned.rugixb /q/other.crt /q/other.key /q/app-other.rugixb'
+  "$b" signatures sign /q/app-1-unsigned.rugixb /q/other.crt /q/other.key /q/app-other.rugixb
+  "$b" signatures sign /q/app-1-unsigned.rugixb /q/platform.crt /q/platform.key /q/app-platform.rugixb
+  "$b" signatures sign /q/0.2.0.rugixb /q/apps.crt /q/apps.key /q/apps.rugixb'
 # The tools of the build need their original path
 podman run --rm --user root --security-opt label=disable -v "$KLEX_VOL_WORK:/yocto:ro" -v "$PWD:/repo" --entrypoint bash "$KAS_CONTAINER_IMAGE" -euc '
   work=$(ls -d /yocto/build/tmp/work/klex_qemuarm64*/example-image/1.0)
@@ -236,10 +239,11 @@ check "no open port" "" "$(dev "awk 'FNR > 1 && \$4 == \"0A\" { print \$2 }' /pr
 stop_receiver
 
 step "Apps"
-app() { dev 'rugix-ctrl apps install -' < "$Q/app-$1.rugixb" > "$Q/app.log" 2>&1 && echo installed || echo rejected; }
+app() { dev 'klex-app-install -' < "$Q/app-$1.rugixb" > "$Q/app.log" 2>&1 && echo installed || echo rejected; }
 app_state() { dev 'systemctl is-active rugix-app-hello; cat /run/rugix/state/apps/hello/data/version' 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
 check "app without signature" rejected "$(app 1-unsigned)"
 check "app signed with another key" rejected "$(app other)"
+check "app signed with the key for updates" rejected "$(app platform)"
 check "nothing was installed" "" "$(dev 'ls /run/rugix/state/apps 2>/dev/null' || true)"
 check "signed app" installed "$(app 1)"
 check "app runs" "active 1" "$(app_state)"
@@ -259,6 +263,8 @@ reject() { # title file
 }
 reject "bundle without signature" 0.2.0.rugixb
 reject "bundle signed with another key" other.rugixb
+reject "bundle signed with the key for apps" apps.rugixb
+check "reason" ok "$(grep -q 'verification failed' "$Q/install.log" && echo ok)"
 
 step "Restart without confirmation"
 b=$(boot_id); install 0.2.0-signed.rugixb yes || true; wait_reboot "$b"

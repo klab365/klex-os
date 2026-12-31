@@ -272,6 +272,9 @@ def check(d):
     # Settings that work, but are a risk
     prod = d.getVar("KLEX_BUILD_TYPE") == "prod"
     result(bool(d.getVar("KLEX_UPDATE_CERT")), "certificate for updates", d.getVar("KLEX_UPDATE_CERT") or "none", warn=not prod)
+    if (d.getVar("KLEX_APP_RUNTIMES") or "").split():
+        result(bool(d.getVar("KLEX_APP_CERT")), "own certificate for apps",
+               d.getVar("KLEX_APP_CERT") or "none, whoever signs apps can sign updates", warn=True)
     features = (d.getVar("IMAGE_FEATURES") or "").split()
     is_open = {"empty-root-password", "allow-empty-password", "allow-root-login", "serial-autologin-root"} & set(features)
     result(not is_open, "no console login without a password", ", ".join(sorted(is_open)), warn=not prod)

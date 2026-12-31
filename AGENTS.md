@@ -122,6 +122,8 @@ Repo
   without `retry_limit: no_limits` data is lost. Not every combination of its options compiles.
 - A failed unit undoes an update. Services that depend on the network need `Restart=always` and
   `StartLimitIntervalSec=0`.
+- Install apps with `klex-app-install`. `rugix-ctrl apps install` alone does not know `KLEX_APP_CERT` and
+  only accepts the key for updates.
 - Apps are in `/run/rugix/state/apps`, which stays executable, `/data` is `noexec`. Rugix only undoes
   the update of a binary app if `systemctl start` fails, so apps need `Type=notify`.
 - Dev and prod builds replace each other in the deploy directory, `klex build` copies them out.
