@@ -40,7 +40,7 @@ WARN_DAYS = 90
 # which devices reject.
 CREATE = r"""
 umask 077; cd /keys
-openssl genrsa -out boot.pem 4096
+openssl genrsa -out boot.pem "$BOOT_BITS"
 openssl ecparam -name prime256v1 -genkey -noout -out update-ca.key
 openssl req -x509 -new -sha256 -key update-ca.key -out /public/update-ca.crt -days "$CA_DAYS" -subj "/CN=$NAME update CA" \
   -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign
@@ -86,8 +86,10 @@ def pem(name, value):
 
 
 class Keys:
-    def __init__(self, project, config, product_id, product_name=""):
+    def __init__(self, project, config, product_id, product_name="", boot_flow=""):
         self.project = project
+        # The firmware of the Raspberry Pi supports no other size
+        self.boot_bits = 2048 if boot_flow == "rpi-tryboot" else 4096
         self.product_id = product_id
         self.name = re.sub(r"[^A-Za-z0-9 .-]", "", product_name) or product_id
         base = os.path.expanduser(project.env.get("KLEX_KEYS_DIR") or "~/.klex/keys")
@@ -151,7 +153,7 @@ class Keys:
         os.chmod(self.private, 0o700)
         os.makedirs(self.public, exist_ok=True)
         try:
-            self.run(CREATE)
+            self.run(CREATE, BOOT_BITS=self.boot_bits)
             self.run(SIGNER)
         except BaseException:
             # They were created just now and nobody can have used them
@@ -242,7 +244,7 @@ class Keys:
 def show(project, config, renew):
     project.setup()
     info = project.describe(config)
-    keys = Keys(project, config, info["product_id"], info["product_name"])
+    keys = Keys(project, config, info["product_id"], info["product_name"], info.get("boot_flow", ""))
     if renew:
         keys.renew()
         return

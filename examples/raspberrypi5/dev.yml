@@ -1,0 +1,7 @@
+# Dev build of the example product
+#   ./klex build examples/raspberrypi5/dev.yml
+header:
+  version: 14
+  includes:
+    - examples/raspberrypi5/kas.yml
+    - kas/flavour/dev.yml

@@ -1,0 +1,28 @@
+# Raspberry Pi 4 with SD card. The values are explained in kas/bsp/qemuarm64.yml.
+header:
+  version: 14
+
+# Defined in layers/meta-bsp-raspberrypi/conf/machine
+machine: klex-raspberrypi4
+
+repos:
+  meta-raspberrypi:
+    url: https://github.com/agherzan/meta-raspberrypi.git
+    branch: wrynose
+    commit: e1c517aca7ad40524a055094720911147be93ebc
+
+  klex-os:
+    layers:
+      layers/meta-bsp-raspberrypi:
+
+local_conf_header:
+  bsp: |
+    # The firmware in the EEPROM selects the slot, without U-Boot
+    KLEX_BSP_BOOT_FLOW = "rpi-tryboot"
+    KLEX_BSP_DISK = "mmcblk0"
+    # Pins 8 (TX) and 10 (RX) of the GPIO header
+    KLEX_BSP_CONSOLE = "ttyS0,115200"
+    KLEX_BSP_WATCHDOG = "/dev/watchdog0"
+    # Unlike the Raspberry Pi 5, a part of the firmware is not in the EEPROM
+    KLEX_BSP_BOOT_FILES = "bootfiles/start4.elf;start4.elf bootfiles/fixup4.dat;fixup4.dat bcm2711-rpi-4-b.dtb"
+    KLEX_BSP_BOOT_RECIPES = "rpi-bootfiles"

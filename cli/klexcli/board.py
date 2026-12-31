@@ -26,6 +26,8 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
+from . import ui
+
 # Increase it when existing provision.py files would not work anymore
 CONTRACT = 1
 
@@ -61,6 +63,11 @@ class Board(abc.ABC):
         """Returns the first bytes of the device as iterable of bytes, to compare them.
         None if the board cannot do it."""
         return None
+
+    @staticmethod
+    def progress(done, total):
+        """Optional, call it in write() after every block. klex shows it for read() itself."""
+        ui.progress("writing", done, total)
 
     @staticmethod
     def run(*command, **kwargs):

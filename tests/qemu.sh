@@ -112,7 +112,7 @@ volume sh -euc 'b=$(find /v/build/tmp/work/*/rugix-bundler-native /v/build/tmp/s
   "$b" signatures sign /q/0.2.0.rugixb /q/other.crt /q/other.key /q/other.rugixb'
 # The tools of the build need their original path
 podman run --rm --user root --security-opt label=disable -v "$KLEX_VOL_WORK:/yocto:ro" -v "$PWD:/repo" --entrypoint bash "$KAS_CONTAINER_IMAGE" -euc '
-  work=$(ls -d /yocto/build/tmp/work/*/example-image/1.0)
+  work=$(ls -d /yocto/build/tmp/work/qemuarm64*/example-image/1.0)
   export PATH="$work/recipe-sysroot-native/usr/bin:$work/recipe-sysroot-native/usr/sbin:$PATH"
   python3 -B /repo/tests/make_boot_images.py "$work/klex-slot" /repo/'"$Q"'/boot.pem /repo/'"$Q"'/boot-other.pem /repo/'"$Q"
 # Like klex provision --secrets

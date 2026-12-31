@@ -393,8 +393,11 @@ class DiskTest(unittest.TestCase):
     def test_external_disk(self):
         self.check(WholeDisk=True, Internal=False)
 
+    def test_card_in_internal_reader(self):
+        self.check(WholeDisk=True, Internal=True, RemovableMedia=True)
+
     def test_everything_else_is_refused(self):
-        for plist in ({"WholeDisk": True, "Internal": True}, {"WholeDisk": False, "Internal": False}, {"WholeDisk": True}, {}):
+        for plist in ({"WholeDisk": True, "Internal": True, "RemovableMedia": False}, {"WholeDisk": False, "Internal": False}, {"WholeDisk": True}, {}):
             with self.assertRaisesRegex(ui.Abort, "does not write"):
                 self.check(**plist)
 

@@ -14,7 +14,7 @@ import tempfile
 
 from . import board as boards
 from . import secrets
-from .ui import Abort, choose, color, confirm, ok
+from .ui import Abort, choose, color, confirm, ok, progress
 
 
 def images(project):
@@ -60,7 +60,8 @@ def check_disk(device, plist=None):
             if r.returncode:
                 raise Abort("%s is not a disk" % device)
             plist = plistlib.loads(r.stdout)
-        safe = plist.get("WholeDisk") is True and plist.get("Internal") is False
+        # The card reader of a MacBook is internal, but its media is removable
+        safe = plist.get("WholeDisk") is True and (plist.get("Internal") is False or plist.get("RemovableMedia") is True)
     else:
         r = subprocess.run(["lsblk", "-dnro", "TYPE,RM,HOTPLUG", device], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         fields = r.stdout.split()
@@ -138,6 +139,7 @@ def load_device(project, board, path, image, device_id, yes, files):
             for block in content:
                 h.update(block)
                 count += len(block)
+                progress("checking", count, size)
             if count != size or h.hexdigest() != checksum:
                 raise Abort("The content of %s is not the image. Do not use this device." % device.id)
             result = "verified"

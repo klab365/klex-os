@@ -1,0 +1,27 @@
+# Raspberry Pi 5 with SD card. The values are explained in kas/bsp/qemuarm64.yml.
+header:
+  version: 14
+
+# Defined in layers/meta-bsp-raspberrypi/conf/machine
+machine: klex-raspberrypi5
+
+repos:
+  meta-raspberrypi:
+    url: https://github.com/agherzan/meta-raspberrypi.git
+    branch: wrynose
+    commit: e1c517aca7ad40524a055094720911147be93ebc
+
+  klex-os:
+    layers:
+      layers/meta-bsp-raspberrypi:
+
+local_conf_header:
+  bsp: |
+    # The firmware in the EEPROM selects the slot, without U-Boot
+    KLEX_BSP_BOOT_FLOW = "rpi-tryboot"
+    KLEX_BSP_DISK = "mmcblk0"
+    # Debug connector between the HDMI ports
+    KLEX_BSP_CONSOLE = "ttyAMA10,115200"
+    KLEX_BSP_WATCHDOG = "/dev/watchdog0"
+    # The firmware selects the device tree for the revision of the board
+    KLEX_BSP_BOOT_FILES = "bcm2712-rpi-5-b.dtb bcm2712d0-rpi-5-b.dtb"

@@ -99,6 +99,10 @@ flowchart TB
   class disk frame
 ```
 
+Beim Raspberry Pi 4 und 5 gibt es kein U-Boot: Die Firmware im EEPROM wählt den Slot über
+`autoboot.txt` (tryboot). Die Signatur von `boot.img` prüft sie erst mit Secure Boot, das
+klex-os noch nicht unterstützt.
+
 ## Update und Rückfall
 
 Beispiel: Slot A läuft, das Update kommt in Slot B.
@@ -176,7 +180,7 @@ flowchart LR
 ```mermaid
 flowchart LR
   s1["Basis, Updates,<br/>Rückfall, klex, SBOM<br/>in QEMU getestet"] --> s2["Härtung und<br/>geprüfter Start<br/>in QEMU getestet"]
-  s2 --> s3["Erstes<br/>echtes Board"]
+  s2 --> s3["Raspberry Pi 4<br/>Updates und Rückfall<br/>auf dem Gerät getestet"]
   s3 --> s4["Schlüssel im Chip,<br/>Daten verschlüsseln"]
   s4 --> s5["Container-Apps<br/>und ADK"]
   s5 --> s6["WASM"]

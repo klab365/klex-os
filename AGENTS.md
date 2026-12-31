@@ -27,6 +27,7 @@ Three parts with clear borders:
 mise run test:cli                              # after changes in cli/ or a provision.py
 mise run test:qemu                             # after changes to boot, updates, kernel, U-Boot or security
 mise run qemu                                  # start the dev image, needs a terminal
+tests/rpi.sh <ip> <directory>                  # after changes to the Raspberry Pi, overwrites its slots
 mise run cache:info                            # disk usage of the volumes
 mise run clean                                 # delete the work volume, asks first
 ```
@@ -45,6 +46,7 @@ mise run clean                                 # delete the work volume, asks fi
 | check of kernel and U-Boot    | `classes-global/klex-bsp-check.bbclass`, `lib/klex/bsp.py`          |
 | check of the image, board report | `lib/klex/image.py`                                              |
 | slot images, bundle           | `classes-recipe/klex-image.bbclass`, `lib/klex/{image,fit,verity}.py` |
+| boot flow of the Raspberry Pi | `lib/klex/tryboot.py`, `files/wic/klex-ab-tryboot.wks.in`          |
 | boot command of U-Boot        | `recipes-bsp/u-boot/files/klex-boot.cmd.in`, `klex-u-boot.inc`      |
 | kernel options                | `recipes-kernel/linux/klex-kernel.inc` and `files/*.cfg`            |
 | start of the verified system  | `recipes-bsp/klex-init`                                             |
@@ -98,6 +100,10 @@ Repo
 
 ## Traps
 
+- `rpi-tryboot`: Rugix expects boot A and B as partitions 2 and 3, `uboot` has them as 2 and 4.
+  It changes the boot partition after an update unless the partition contains `boot.img`.
+- macOS mounts a card as soon as nobody has it open and creates files on it. `provision.py` has
+  to keep it open between writing and comparing.
 - `system.img` must not be changed after `do_klex_slot`, also not by wic (`--label` writes
   into it). It would break the root hash.
 - Use `IMAGE_LINK_NAME`, not `IMAGE_NAME`, for files of earlier tasks: its time stamp is newer

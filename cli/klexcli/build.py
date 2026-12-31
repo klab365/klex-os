@@ -102,7 +102,7 @@ def build(project, config, verbose=False):
     print("%s %s, board %s, %s" % (color("1", info["product_name"] or config), info["version"], info["machine"], info["build_type"]))
     extra = ()
     if info["build_type"] == "prod" and not info["custom_keys"]:
-        keys = Keys(project, config, info["product_id"], info["product_name"])
+        keys = Keys(project, config, info["product_id"], info["product_name"], info.get("boot_flow", ""))
         # Signing the update is done by klex release
         keys.ensure(needed=("boot.pem",))
         extra = keys.build_args()
