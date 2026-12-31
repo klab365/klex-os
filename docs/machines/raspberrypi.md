@@ -24,6 +24,7 @@ The Compute Module still needs a machine, a file in `kas/bsp` and a `provision.p
 | Bootloader | EEPROM, a part in `boot.img` | EEPROM | EEPROM |
 | Console, 115200 baud, 3.3 V | GPIO header: pin 6 GND, 8 TX, 10 RX | debug connector between the HDMI ports | depends on the carrier board |
 | Watchdog | `/dev/watchdog0` | `/dev/watchdog0` | open |
+| TPM | none | none | none, depends on the carrier board |
 
 Not in the image: graphics, Wi-Fi and Bluetooth. The firmware for Wi-Fi and Bluetooth has an own
 license, a product has to add it itself.

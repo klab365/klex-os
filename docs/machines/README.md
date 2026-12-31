@@ -18,7 +18,7 @@ Every page has exactly these chapters in this order. If one does not apply, it s
 | Chapter | Answers |
 |---|---|
 | 1. State | Which variants exist, what is tested, what is missing? |
-| 2. Hardware | Storage, console, watchdog, what is not supported? |
+| 2. Hardware | Storage, console, watchdog, TPM or other key storage, what is not supported? |
 | 3. Start and updates | What selects the slot, which partitions, what does an update replace? |
 | 4. Security | Chain of trust, keys, attacks that are prevented and that are not |
 | 5. Provisioning | From the build to the running device, undo it, solve problems |

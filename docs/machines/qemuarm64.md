@@ -20,6 +20,7 @@ Structure of this page: [machines](README.md).
 | Storage | virtual disk `vda`, and flash for U-Boot and its environment |
 | Console | `ttyAMA0`, directly in the terminal |
 | Watchdog | `i6300esb`, started by U-Boot |
+| TPM | none, QEMU could emulate one |
 | Network | SSH on port 2222 of your computer |
 
 ## 3. Start and updates
