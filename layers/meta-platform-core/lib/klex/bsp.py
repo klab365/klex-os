@@ -8,7 +8,7 @@ import re
 UBOOT_ENV_FLAGS = "rugix_bootpart:dw,rugix_boot_spare:dw,bootargs:sw"
 
 RULES = {
-    "KLEX_BSP_BOOT_FLOW": (r"uboot", "supported: uboot"),
+    "KLEX_BSP_BOOT_FLOW": (r"uboot|rpi-tryboot", "supported: uboot, rpi-tryboot"),
     "KLEX_BSP_DISK": (r"[a-z]+[a-z0-9]*", "disk as named by Linux without /dev, e.g. mmcblk0 or vda"),
     "KLEX_BSP_UBOOT_DISK": (r"[a-z]+ \d+", "disk as named by U-Boot, e.g. mmc 0"),
     "KLEX_BSP_UBOOT_ENV": (r"/dev/\S+ 0x[0-9a-fA-F]+ 0x[0-9a-fA-F]+( 0x[0-9a-fA-F]+)?(; */dev/\S+ 0x[0-9a-fA-F]+ 0x[0-9a-fA-F]+( 0x[0-9a-fA-F]+)?)?",
@@ -21,15 +21,30 @@ RULES = {
 }
 
 
+# Only for the boot flow uboot
+UBOOT_RULES = ("KLEX_BSP_UBOOT_DISK", "KLEX_BSP_UBOOT_ENV", "KLEX_BSP_FIT_ADDR", "KLEX_BSP_KERNEL_ADDR", "KLEX_BSP_FDT")
+
+
 def can_uboot(d):
     if not (d.getVar("UBOOT_MACHINE") or d.getVar("UBOOT_CONFIG")):
         return "the machine has no U-Boot configuration (UBOOT_MACHINE or UBOOT_CONFIG)"
     # What this U-Boot can do is checked by check_uboot() before it is compiled
 
 
+def can_tryboot(d):
+    import klex.tryboot
+    if "rpi" not in (d.getVar("OVERRIDES") or "").split(":"):
+        return "only the firmware of the Raspberry Pi has tryboot"
+    if not (d.getVar("KLEX_BSP_BOOT_FILES") or "").strip():
+        return "KLEX_BSP_BOOT_FILES is not set, the firmware needs at least the device tree"
+    key = d.getVar("KLEX_BOOT_KEY") or ""
+    if os.path.isfile(key) and not klex.tryboot.key_is_rsa2048(key):
+        return "KLEX_BOOT_KEY must be an RSA key with 2048 bits, the firmware supports no other"
+
+
 # Every boot flow checks whether the board is able to do it. The functions return
 # the reason if it is not. A new boot flow is added here.
-BOOT_FLOWS = {"uboot": can_uboot}
+BOOT_FLOWS = {"uboot": can_uboot, "rpi-tryboot": can_tryboot}
 
 
 def boot_command(d, template):
@@ -78,19 +93,21 @@ def uboot_config(d, script):
 
 def config_errors(d):
     errors = []
+    flow = d.getVar("KLEX_BSP_BOOT_FLOW")
     for var, (pattern, hint) in RULES.items():
+        if flow == "rpi-tryboot" and var in UBOOT_RULES:
+            continue
         value = d.getVar(var) or ""
         if not value:
             errors.append("%s is not set (%s)" % (var, hint))
         elif not re.fullmatch(pattern, value):
             errors.append('%s = "%s" is invalid (%s)' % (var, value, hint))
-    flow = d.getVar("KLEX_BSP_BOOT_FLOW")
     reason = BOOT_FLOWS[flow](d) if flow in BOOT_FLOWS else None
     if reason:
         errors.append('KLEX_BSP_BOOT_FLOW = "%s" is not possible on %s: %s' % (flow, d.getVar("MACHINE"), reason))
     if d.getVar("KLEX_BSP_WATCHDOG") == "none" and d.getVar("KLEX_BUILD_TYPE") == "prod":
         errors.append("KLEX_BSP_WATCHDOG = \"none\" is only allowed in dev builds, a frozen device would stay frozen")
-    if ";" not in (d.getVar("KLEX_BSP_UBOOT_ENV") or "") and d.getVar("KLEX_BUILD_TYPE") == "prod":
+    if flow == "uboot" and ";" not in (d.getVar("KLEX_BSP_UBOOT_ENV") or "") and d.getVar("KLEX_BUILD_TYPE") == "prod":
         errors.append("KLEX_BSP_UBOOT_ENV needs a second copy in prod builds, a power loss while saving "
                       "would reset the device to slot A")
     provision = d.getVar("KLEX_BSP_PROVISION") or ""
@@ -185,7 +202,9 @@ def check_kernel(d):
     for prefix, option in drivers.items():
         if disk.startswith(prefix):
             required[option] = "system disk %s" % disk
-    if "/dev/mtd" in d.getVar("KLEX_BSP_UBOOT_ENV"):
+    if d.getVar("KLEX_BSP_BOOT_FLOW") == "rpi-tryboot":
+        required["BCM_VCIO"] = "Rugix tells the firmware to try the other slot"
+    elif "/dev/mtd" in d.getVar("KLEX_BSP_UBOOT_ENV"):
         required["MTD"] = "U-Boot environment"
     if d.getVar("KLEX_BSP_WATCHDOG") != "none":
         required["WATCHDOG_CORE"] = "watchdog"

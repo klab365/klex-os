@@ -13,17 +13,20 @@ klex-os         base (distro klex) + board support + klex command
 device          signed boot image + verified system, twice (A/B) + data
 ```
 
-Diagrams (German): [docs/architecture.md](docs/architecture.md)
+Diagrams: [docs/architecture.md](docs/architecture.md)
 
-**Status:** the only board is QEMU arm64, where everything below is tested. Real hardware,
-the use from a separate product repo with the private klex-os repo, and container apps are
-the next steps.
+**Status:** everything below is tested on QEMU arm64. On a Raspberry Pi 4, start,
+signatures and updates are tested with dev and prod images, the fallback after all kinds of
+faults with dev, power loss with prod. The
+image for the Raspberry Pi 5 is only built. The use from a separate product repo with the
+private klex-os repo and container apps are the next steps.
 
 - [Quick start](#quick-start)
 - [The klex command](#the-klex-command)
 - [Use klex-os in a product](#use-klex-os-in-a-product)
 - [How a device works](#how-a-device-works)
 - [Security](#security)
+- [Machines](#machines)
 - [Add a board](#add-a-board)
 - [Repo layout](#repo-layout)
 - [Tests](#tests)
@@ -57,7 +60,7 @@ example in CI. Without a terminal it never asks, it stops with a message.
 | `klex build [config]`     | builds the product                                           | `build/images`   |
 | `klex keys [config]`      | creates the keys of the product once, later checks them      | see below        |
 | `klex release [config]`   | prod build with signed update, SBOM and checksums            | `build/releases` |
-| `klex provision [config]` | loads an image onto a device: `--image`, `--device`, `--secrets`, `--yes` | log in `build`   |
+| `klex provision [config]` | loads an image onto a device: `--image`, `--device`, `--secrets`, `--bootloader`, `--yes` | log in `build`   |
 | `klex logs <device>`      | shows the logs of a device over SSH, `--save` for support    | `build/logs`     |
 | `klex kas <args>`         | runs `kas-container`, e.g. `klex kas shell <config>`         |                  |
 
@@ -274,6 +277,7 @@ From the environment or `.env`. The keys never belong into the kas file:
 | 6   | `data`     | rest   | everything persistent                         |
 
 The image contains 1 to 3. The rest is created at the first start and uses the whole disk.
+On the Raspberry Pi, `boot-b` is partition 3 and `system-a` partition 4.
 
 ### Start
 
@@ -290,8 +294,8 @@ started exactly once. Without confirmation, the next start leads back to the old
 after a broken or frozen kernel, a changed system, a crashing service or a power loss.
 
 Updates are rejected if they are not signed with the key of the product, made for another
-product or, in prod builds, older than the running version. They do not replace U-Boot and
-the partition table.
+product or, in prod builds, older than the running version. They do not replace U-Boot
+(on the Raspberry Pi: the firmware in the EEPROM) and the partition table.
 
 ```bash
 rugix-ctrl update install /data/update.rugixb    # on the device
@@ -369,11 +373,25 @@ Limits:
 
 - **U-Boot itself is not verified.** That needs keys in the SoC and depends on the board.
   Until then, somebody with physical access can replace it.
-- `/data` is not encrypted.
+- `/data` is not encrypted, on purpose: the base stays simple. Planned as option for boards with a
+  TPM: Rugix can encrypt it with a key in the TPM (`luks2-tpm2`). A key in a file on the same disk
+  would not protect anything.
 - Root can select the other slot, which may contain the previous version.
 - Outgoing connections are not restricted.
 - With `KLEX_TELEMETRY_URL`, the complete journal leaves the device. Software must not log secrets.
 - `/data/klex/secrets` is on the unencrypted `/data`. Use tokens per device that can be revoked.
+
+## Machines
+
+Every board has a page with the same chapters: state, hardware, start and updates,
+security, provisioning, tests and files. Overview: [docs/machines](docs/machines/README.md).
+
+| Machine             | Example                 | State                       | Page |
+| ------------------- | ----------------------- | --------------------------- | ---- |
+| `klex-qemuarm64`    | `examples/qemuarm`      | tested                      | [QEMU arm64](docs/machines/qemuarm64.md) |
+| `klex-raspberrypi4` | `examples/raspberrypi4` | tested on the device        | [Raspberry Pi](docs/machines/raspberrypi.md) |
+| `klex-raspberrypi5` | `examples/raspberrypi5` | only built, signature not checked | [Raspberry Pi](docs/machines/raspberrypi.md) |
+| Compute Module      |                         | planned                     | [Raspberry Pi](docs/machines/raspberrypi.md) |
 
 ## Add a board
 
@@ -383,6 +401,7 @@ U-Boot environment config, Rugix config and login console from a few values.
 1. Copy `kas/bsp/qemuarm64.yml` to `kas/bsp/<board>.yml` and fill in the values. They are
    explained in the file.
 2. Create `layers/meta-bsp-<board>` with what depends on the hardware:
+   - the machine `klex-<board>` in `conf/machine`, which includes the one of the vendor
    - a working U-Boot and kernel, usually from the layer of the vendor
    - if their recipes have other names than `u-boot` and `linux-yocto`: a `.bbappend` with
      `require recipes-bsp/u-boot/klex-u-boot.inc` or `require recipes-kernel/linux/klex-kernel.inc`
@@ -391,7 +410,8 @@ U-Boot environment config, Rugix config and login console from a few values.
    - `provision.py`, which loads images onto the board, and `KLEX_BSP_PROVISION` in `layer.conf`
 3. Create `examples/<board>/kas.yml` and `dev.yml` and build them. The build stops at
    everything that is missing and says how to fix it.
-4. Test update, fallback, a broken kernel and power loss on the device. The build cannot
+4. Write `docs/machines/<board>.md` with the chapters of [docs/machines](docs/machines/README.md).
+5. Test update, fallback, a broken kernel and power loss on the device. The build cannot
    prove how the hardware behaves.
 
 | When               | Checks of the build                                                               |
@@ -405,7 +425,7 @@ U-Boot environment config, Rugix config and login console from a few values.
 contract is in [cli/klexcli/board.py](cli/klexcli/board.py), an example in
 [layers/meta-bsp-qemuarm64/provision.py](layers/meta-bsp-qemuarm64/provision.py).
 
-Limits: only U-Boot as boot flow and only GPT disks. There is no space reserved for a
+Limits: only `uboot` and `rpi-tryboot` as boot flow and only GPT disks. There is no space reserved for a
 bootloader on the same disk yet, such a board needs its own `WKS_FILE`.
 
 ## Repo layout
@@ -426,7 +446,7 @@ klex-os/
 │   └── meta-bsp-<board>/       only what is special about a board
 ├── examples/<board>/           an example product per board
 ├── tests/
-├── docs/architecture.md
+├── docs/architecture.md, docs/machines/  one page per board family
 └── mise.toml                   tools and tasks for working on klex-os
 ```
 
@@ -438,5 +458,8 @@ One branch per Yocto LTS release, `wrynose` is the default branch.
 | ------------------- | ----------------------------------------------------------------------------- |
 | `mise run test:cli` | the klex command, a few seconds                                               |
 | `mise run test:qemu` | builds a prod image and tests start, updates, fallback and attacks in QEMU, about 10 minutes with a filled cache |
+
+`tests/rpi.sh` tests updates and fallback on a real Raspberry Pi, see the comment in the file.
+It overwrites the slots of the device.
 
 `test:qemu` uses its own keys in `build/qemu`. Other tasks: `mise tasks`.

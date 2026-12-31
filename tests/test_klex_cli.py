@@ -89,6 +89,28 @@ class ProvisionTest(unittest.TestCase):
         with open(os.path.join(self.tmp.name, "build", "provision-log.jsonl")) as f:
             return json.loads(f.readlines()[-1])
 
+    def add_bootloader(self, data=b"boot" * 100):
+        path, info = provision.images(self.project)[0]
+        with open(path + "/bootloader.img", "wb") as f:
+            f.write(data)
+        info["bootloader"] = {"sha256": hashlib.sha256(b"boot" * 100).hexdigest(), "public_dev_key": True}
+        with open(path + "/image.json", "w") as f:
+            json.dump(info, f)
+
+    def test_bootloader(self):
+        self.add_bootloader()
+        self.assertIn("public dev key", self.run_it(yes=True, bootloader=True))
+        with open(os.path.join(self.tmp.name, "dev1"), "rb") as f:
+            self.assertEqual(b"boot" * 100, f.read())
+        self.assertEqual(("bootloader", "verified"), (self.log()["content"], self.log()["result"]))
+
+    def test_bootloader_is_refused(self):
+        self.refuse("no bootloader", yes=True, bootloader=True)
+        self.add_bootloader(b"damaged")
+        self.refuse("damaged", yes=True, bootloader=True)
+        self.refuse("one after the other", yes=True, bootloader=True, secrets_dir="secrets")
+        self.assertFalse(self.written())
+
     def test_only_one_image_and_device(self):
         self.assertIn("read back and compared", self.run_it(yes=True))
         self.assertEqual("verified", self.log()["result"])
@@ -393,8 +415,11 @@ class DiskTest(unittest.TestCase):
     def test_external_disk(self):
         self.check(WholeDisk=True, Internal=False)
 
+    def test_card_in_internal_reader(self):
+        self.check(WholeDisk=True, Internal=True, RemovableMedia=True)
+
     def test_everything_else_is_refused(self):
-        for plist in ({"WholeDisk": True, "Internal": True}, {"WholeDisk": False, "Internal": False}, {"WholeDisk": True}, {}):
+        for plist in ({"WholeDisk": True, "Internal": True, "RemovableMedia": False}, {"WholeDisk": False, "Internal": False}, {"WholeDisk": True}, {}):
             with self.assertRaisesRegex(ui.Abort, "does not write"):
                 self.check(**plist)
 

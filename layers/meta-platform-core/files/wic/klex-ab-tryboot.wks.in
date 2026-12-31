@@ -1,0 +1,9 @@
+# Factory image for the boot flow rpi-tryboot: Rugix expects boot A and B as partitions
+# 2 and 3. System B and the data partition are created by Rugix at the first boot, see
+# bootstrapping.toml of klex-board. The firmware only starts from FAT partitions.
+bootloader --ptable gpt
+
+part --source rawcopy --sourceparams="file=klex-config.vfat" --ondisk ${KLEX_BSP_DISK} --part-name config --align 4096 --fixed-size 16M --part-type EBD0A0A2-B9E5-4433-87C0-68B6B72699C7
+part --source rawcopy --sourceparams="file=${KLEX_SLOT_DIR}/boot.img" --ondisk ${KLEX_BSP_DISK} --part-name boot-a --align 4096 --fixed-size 64M --part-type EBD0A0A2-B9E5-4433-87C0-68B6B72699C7
+part --source rawcopy --sourceparams="file=${KLEX_SLOT_DIR}/boot-b.img" --ondisk ${KLEX_BSP_DISK} --part-name boot-b --align 4096 --fixed-size 64M --part-type EBD0A0A2-B9E5-4433-87C0-68B6B72699C7
+part --source rawcopy --sourceparams="file=${KLEX_SLOT_DIR}/system.img" --ondisk ${KLEX_BSP_DISK} --part-name system-a --align 4096 --part-type 0FC63DAF-8483-4772-8E79-3D69D8477DE4

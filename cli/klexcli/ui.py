@@ -72,3 +72,12 @@ def confirm(question, option="--yes"):
     if not interactive():
         raise Abort("%s Use %s to confirm." % (question, option))
     return input("%s [y/N] " % question).strip().lower() in ("y", "yes", "j", "ja")
+
+
+def progress(label, done, total):
+    """One line that is updated, only in a terminal. Ends when everything is done."""
+    if not sys.stdout.isatty():
+        return
+    share = min(1, done / total) if total else 1
+    print("\r   %-8s [%-30s] %3d%%  %d of %d MB" % (label, "#" * int(share * 30), share * 100, done // 10**6, total // 10**6),
+          end="\n" if share == 1 else "", flush=True)

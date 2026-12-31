@@ -8,7 +8,8 @@ rules and the traps.
 
 A Yocto platform (Wrynose, 6.0 LTS) that products include as a library through kas. Goal:
 the same secure base on every board, a new board needs as little as possible, and mistakes
-are found by the build instead of on the device.
+are found by the build instead of on the device. The base stays simple: secure start, reliable
+updates with fallback and logs, the same on every board. Everything else belongs into a product.
 
 Three parts with clear borders:
 
@@ -27,6 +28,7 @@ Three parts with clear borders:
 mise run test:cli                              # after changes in cli/ or a provision.py
 mise run test:qemu                             # after changes to boot, updates, kernel, U-Boot or security
 mise run qemu                                  # start the dev image, needs a terminal
+tests/rpi.sh <ip> <directory>                  # after changes to the Raspberry Pi, overwrites its slots
 mise run cache:info                            # disk usage of the volumes
 mise run clean                                 # delete the work volume, asks first
 ```
@@ -45,6 +47,7 @@ mise run clean                                 # delete the work volume, asks fi
 | check of kernel and U-Boot    | `classes-global/klex-bsp-check.bbclass`, `lib/klex/bsp.py`          |
 | check of the image, board report | `lib/klex/image.py`                                              |
 | slot images, bundle           | `classes-recipe/klex-image.bbclass`, `lib/klex/{image,fit,verity}.py` |
+| boot flow of the Raspberry Pi | `lib/klex/tryboot.py`, `files/wic/klex-ab-tryboot.wks.in`          |
 | boot command of U-Boot        | `recipes-bsp/u-boot/files/klex-boot.cmd.in`, `klex-u-boot.inc`      |
 | kernel options                | `recipes-kernel/linux/klex-kernel.inc` and `files/*.cfg`            |
 | start of the verified system  | `recipes-bsp/klex-init`                                             |
@@ -90,14 +93,23 @@ klex
 - Incompatible changes to `cli/klexcli/board.py` increase `CONTRACT`.
 
 Repo
+- Write everything in simple English: documentation, comments, messages, commits and pull requests,
+  also if the user writes in another language.
 - `examples/<board>/kas.yml` is the prod build, `dev.yml` adds the dev flavour.
 - `tests/layers` is only for `test:qemu`, never include it in a product.
 - Work in feature branches, merge with a pull request into `wrynose`. There is no `main`.
 - Never commit `build/`, `.env` or `examples/*/keys/`.
-- Keep README.md, this file and `docs/architecture.md` up to date.
+- Keep README.md, this file, `docs/architecture.md` and `docs/machines` up to date. All pages in
+  `docs/machines` have the chapters of its README, a new board gets its own page.
 
 ## Traps
 
+- `rpi-tryboot`: Rugix expects boot A and B as partitions 2 and 3, `uboot` has them as 2 and 4.
+  It changes the boot partition after an update unless the partition contains `boot.img`.
+- macOS mounts a card as soon as nobody has it open and creates files on it. `provision.py` has
+  to keep it open between writing and comparing.
+- Options like `program_pubkey=1` in a `config.txt` for `recovery.bin` change the chip of the
+  Raspberry Pi and can never be undone. Never add them without an explicit order.
 - `system.img` must not be changed after `do_klex_slot`, also not by wic (`--label` writes
   into it). It would break the root hash.
 - Use `IMAGE_LINK_NAME`, not `IMAGE_NAME`, for files of earlier tasks: its time stamp is newer

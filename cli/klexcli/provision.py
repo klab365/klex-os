@@ -14,7 +14,7 @@ import tempfile
 
 from . import board as boards
 from . import secrets
-from .ui import Abort, choose, color, confirm, ok
+from .ui import Abort, choose, color, confirm, ok, progress
 
 
 def images(project):
@@ -60,7 +60,8 @@ def check_disk(device, plist=None):
             if r.returncode:
                 raise Abort("%s is not a disk" % device)
             plist = plistlib.loads(r.stdout)
-        safe = plist.get("WholeDisk") is True and plist.get("Internal") is False
+        # The card reader of a MacBook is internal, but its media is removable
+        safe = plist.get("WholeDisk") is True and (plist.get("Internal") is False or plist.get("RemovableMedia") is True)
     else:
         r = subprocess.run(["lsblk", "-dnro", "TYPE,RM,HOTPLUG", device], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         fields = r.stdout.split()
@@ -69,10 +70,14 @@ def check_disk(device, plist=None):
         raise Abort("%s is not a whole external disk, klex does not write to it" % device)
 
 
-def provision(project, config, build_type=None, device=None, yes=False, secrets_dir=None):
+def provision(project, config, build_type=None, device=None, yes=False, secrets_dir=None, bootloader=False):
     project.setup()
     info = project.describe(config)
     path, image = select_image(project, info, build_type)
+    if bootloader and secrets_dir:
+        raise Abort("--secrets belong to the image, not to the bootloader. Load them one after the other.")
+    if bootloader and not image.get("bootloader"):
+        raise Abort("There is no bootloader for the board %s, or the image was built before. Build it again." % image["machine"])
     files = secrets.read(project, os.path.join(project.root, secrets_dir)) if secrets_dir else {}
     if files and not image.get("secrets"):
         raise Abort("This image has no space for secrets, build it again")
@@ -85,12 +90,12 @@ def provision(project, config, build_type=None, device=None, yes=False, secrets_
     except boards.BoardError as e:
         raise Abort("provision.py of the board %s: %s" % (image["machine"], e))
     try:
-        load_device(project, board, path, image, device, yes, files)
+        load_device(project, board, path, image, device, yes, files, bootloader)
     except boards.BoardError as e:
         raise Abort(str(e))
 
 
-def load_device(project, board, path, image, device_id, yes, files):
+def load_device(project, board, path, image, device_id, yes, files, bootloader=False):
     devices = {d.id: d for d in board.find()}
     if not devices:
         raise Abort("No device found. Is it connected and ready to be loaded?")
@@ -108,16 +113,19 @@ def load_device(project, board, path, image, device_id, yes, files):
         image["machine"], image["product_name"], image["version"],
         image["build_type"] if image["build_type"] == "prod" else color("33", "dev: open for development, not for customers"),
         age(image["built"]), device.description, device.id))
+    if bootloader:
+        print("  Bootloader only: afterwards, the board only starts images signed with %s.\n" % (
+            color("33", "the public dev key") if image["bootloader"]["public_dev_key"] else "the boot key of this product"))
     if files:
         print("  Secrets  %s\n" % ", ".join(files))
     if not yes and not confirm("Everything on %s will be deleted. Continue?" % device.id):
         raise Abort("Cancelled.")
 
-    wic = os.path.join(path, "image.wic")
-    if sha256(wic) != image["sha256"]:
+    wic = os.path.join(path, "bootloader.img" if bootloader else "image.wic")
+    checksum = image["bootloader"]["sha256"] if bootloader else image["sha256"]
+    if sha256(wic) != checksum:
         raise Abort("%s is damaged, build it again" % os.path.relpath(wic, project.root))
     result = "failed"
-    checksum = image["sha256"]
     tmp = None
     try:
         if files:
@@ -138,6 +146,7 @@ def load_device(project, board, path, image, device_id, yes, files):
             for block in content:
                 h.update(block)
                 count += len(block)
+                progress("checking", count, size)
             if count != size or h.hexdigest() != checksum:
                 raise Abort("The content of %s is not the image. Do not use this device." % device.id)
             result = "verified"
@@ -146,10 +155,15 @@ def load_device(project, board, path, image, device_id, yes, files):
         if tmp:
             shutil.rmtree(tmp)
         log = {"time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "device": device.id, "result": result,
+               "content": "bootloader" if bootloader else "image",
                "secrets": list(files),
-               **{k: image[k] for k in ("product_id", "version", "machine", "build_type", "sha256", "klex_os_commit")}}
+               **{k: image[k] for k in ("product_id", "version", "machine", "build_type", "klex_os_commit")}, "sha256": checksum}
         with open(os.path.join(project.root, "build", "provision-log.jsonl"), "a") as f:
             f.write(json.dumps(log) + "\n")
+    if bootloader and board.bootloader_steps:
+        print("\nNow on the board:")
+        for number, step in enumerate(board.bootloader_steps, 1):
+            print("  %d. %s" % (number, step))
 
 
 def listing(devices):

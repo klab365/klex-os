@@ -27,7 +27,7 @@ def release(project, config, allow_dirty=False, verbose=False):
     if info["custom_keys"]:
         raise Abort("%s sets KLEX_BOOT_KEY or KLEX_UPDATE_CERT itself. Remove them, klex release uses the keys of klex keys." % config)
 
-    keys = Keys(project, config, info["product_id"], info["product_name"])
+    keys = Keys(project, config, info["product_id"], info["product_name"], info.get("boot_flow", ""))
     days = keys.ensure()
     warn_expiry(days)
     if days < 0:

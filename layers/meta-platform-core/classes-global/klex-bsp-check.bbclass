@@ -6,7 +6,7 @@ python do_klex_check_kernel() {
     import klex.bsp
     klex.bsp.check_kernel(d)
 }
-do_klex_check_kernel[vardeps] += "KLEX_BSP_DISK KLEX_BSP_UBOOT_ENV KLEX_BSP_WATCHDOG"
+do_klex_check_kernel[vardeps] += "KLEX_BSP_BOOT_FLOW KLEX_BSP_DISK KLEX_BSP_UBOOT_ENV KLEX_BSP_WATCHDOG"
 
 python do_klex_check_uboot() {
     import klex.bsp

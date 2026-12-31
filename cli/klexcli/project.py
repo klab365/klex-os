@@ -160,4 +160,5 @@ class Project:
         return {"machine": data.get("machine", ""), "product_id": value("KLEX_PRODUCT_ID"),
                 "product_name": value("KLEX_PRODUCT_NAME"), "version": value("KLEX_PRODUCT_VERSION"),
                 "build_type": value("KLEX_BUILD_TYPE", "prod"),
+                "boot_flow": value("KLEX_BSP_BOOT_FLOW"),
                 "custom_keys": bool(value("KLEX_BOOT_KEY") or value("KLEX_UPDATE_CERT"))}

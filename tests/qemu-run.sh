@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 Q=build/qemu-run
 
-newest=$(find build/images -maxdepth 1 -name 'example-qemuarm-*-qemuarm64-dev' 2>/dev/null | xargs -r ls -td | head -n 1)
+newest=$(find build/images -maxdepth 1 -name 'example-qemuarm-*-klex-qemuarm64-dev' 2>/dev/null | xargs -r ls -td | head -n 1)
 if [ -z "$newest" ]; then
   echo "No dev image found, build it first: ./klex build examples/qemuarm/dev.yml" >&2; exit 1
 fi

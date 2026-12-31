@@ -26,6 +26,8 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
+from . import ui
+
 # Increase it when existing provision.py files would not work anymore
 CONTRACT = 1
 
@@ -43,6 +45,9 @@ class Device:
 class Board(abc.ABC):
     # The version of the contract the board was written for
     contract = None
+    # Optional: what the user has to do on the board with the card that
+    # "klex provision --bootloader" has written, one text per step
+    bootloader_steps = ()
 
     def __init__(self, image_dir, project_dir):
         # image_dir also contains the files of KLEX_BSP_PROVISION_FILES
@@ -61,6 +66,11 @@ class Board(abc.ABC):
         """Returns the first bytes of the device as iterable of bytes, to compare them.
         None if the board cannot do it."""
         return None
+
+    @staticmethod
+    def progress(done, total):
+        """Optional, call it in write() after every block. klex shows it for read() itself."""
+        ui.progress("writing", done, total)
 
     @staticmethod
     def run(*command, **kwargs):

@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 Q=build/qemu
 PORT=${KLEX_QEMU_SSH_PORT:-2222}
 OTLP_PORT=$((PORT + 2))
-DEPLOY=/v/build/tmp/deploy/images/qemuarm64
+DEPLOY=/v/build/tmp/deploy/images/klex-qemuarm64
 mkdir -p "$Q"
 
 fails=0
@@ -100,9 +100,9 @@ YML
   if ! mise run kas build "$Q/test-$v.yml" >"$Q/build-$v.log" 2>&1; then
     grep -E 'ERROR|FAIL' "$Q/build-$v.log" | cut -c1-300 | tail; exit 1
   fi
-  volume cat "$DEPLOY/example-image-prod-qemuarm64.rootfs.rugixb" > "$Q/$v.rugixb"
+  volume cat "$DEPLOY/example-image-prod-klex-qemuarm64.rootfs.rugixb" > "$Q/$v.rugixb"
   if [ "$v" = 0.1.0 ]; then
-    volume cat "$DEPLOY/example-image-prod-qemuarm64.rootfs.wic" > "$Q/disk.img"
+    volume cat "$DEPLOY/example-image-prod-klex-qemuarm64.rootfs.wic" > "$Q/disk.img"
     volume cat "$DEPLOY/u-boot.bin" > "$Q/flash0.img"
   fi
 done
@@ -112,11 +112,11 @@ volume sh -euc 'b=$(find /v/build/tmp/work/*/rugix-bundler-native /v/build/tmp/s
   "$b" signatures sign /q/0.2.0.rugixb /q/other.crt /q/other.key /q/other.rugixb'
 # The tools of the build need their original path
 podman run --rm --user root --security-opt label=disable -v "$KLEX_VOL_WORK:/yocto:ro" -v "$PWD:/repo" --entrypoint bash "$KAS_CONTAINER_IMAGE" -euc '
-  work=$(ls -d /yocto/build/tmp/work/*/example-image/1.0)
+  work=$(ls -d /yocto/build/tmp/work/klex_qemuarm64*/example-image/1.0)
   export PATH="$work/recipe-sysroot-native/usr/bin:$work/recipe-sysroot-native/usr/sbin:$PATH"
   python3 -B /repo/tests/make_boot_images.py "$work/klex-slot" /repo/'"$Q"'/boot.pem /repo/'"$Q"'/boot-other.pem /repo/'"$Q"
 # Like klex provision --secrets
-volume cat "$DEPLOY/example-image-prod-qemuarm64.rootfs.klex.json" > "$Q/image.json"
+volume cat "$DEPLOY/example-image-prod-klex-qemuarm64.rootfs.klex.json" > "$Q/image.json"
 rm -rf "$Q/secrets"; mkdir "$Q/secrets"; printf test-token > "$Q/secrets/telemetry-token"; echo other > "$Q/secrets/test-secret"
 PYTHONPATH=cli python3 -B - "$Q" <<'PY'
 import json, sys

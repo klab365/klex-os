@@ -1,0 +1,21 @@
+# Example product for the Raspberry Pi 5
+# This is the prod build, it needs keys: ./klex keys. For development use dev.yml.
+header:
+  version: 14
+  includes:
+    - kas/base.yml
+    - kas/bsp/raspberrypi5.yml
+
+repos:
+  klex-os:
+    layers:
+      examples/raspberrypi5/layers/meta-example-raspberrypi5:
+
+target:
+  - example-image
+
+local_conf_header:
+  product: |
+    KLEX_PRODUCT_ID = "example-raspberrypi5"
+    KLEX_PRODUCT_NAME = "Raspberry Pi 5 Example"
+    KLEX_PRODUCT_VERSION = "0.1.0"

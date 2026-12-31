@@ -123,6 +123,10 @@ def create_slot(d):
                    ("verity", 0o100444, ("%d %s %s\n" % (blocks, root, salt.hex())).encode())], out + "/initramfs.cpio")
     with open(d.expand("${DEPLOY_DIR_IMAGE}/${KERNEL_IMAGETYPE}"), "rb") as f:
         kernel = f.read()
+    if d.getVar("KLEX_BSP_BOOT_FLOW") == "rpi-tryboot":
+        import klex.tryboot
+        klex.tryboot.create(d, out, kernel)
+        return
     with open(out + "/kernel.gz", "wb") as f:
         f.write(gzip.compress(kernel, 9, mtime=0))
     fdt = d.getVar("KLEX_BSP_FDT")
@@ -158,11 +162,17 @@ def write_info(d):
         files["provision.py"] = link + ".provision.py"
         shutil.copyfile(d.getVar("KLEX_BSP_PROVISION"), "%s/%s.provision.py" % (out, link))
         files.update({f: f for f in d.getVar("KLEX_BSP_PROVISION_FILES").split()})
+    bootloader = None
+    if d.getVar("KLEX_BSP_BOOTLOADER"):
+        files["bootloader.img"] = d.getVar("KLEX_BSP_BOOTLOADER")
+        with open(d.expand("${DEPLOY_DIR_IMAGE}/${KLEX_BSP_BOOTLOADER}"), "rb") as f:
+            bootloader = {"sha256": hashlib.sha256(f.read()).hexdigest(),
+                          "public_dev_key": d.getVar("KLEX_BOOT_KEY") == d.getVar("KLEX_DEV_BOOT_KEY")}
     info = {
         "product_id": d.getVar("KLEX_PRODUCT_ID"), "product_name": d.getVar("KLEX_PRODUCT_NAME"),
         "version": d.getVar("KLEX_PRODUCT_VERSION"), "build_type": d.getVar("KLEX_BUILD_TYPE"),
         "machine": d.getVar("MACHINE"), "klex_os_commit": d.getVar("KLEX_OS_COMMIT"), "sha256": h.hexdigest(),
-        "secrets": secrets_place(wic),
+        "secrets": secrets_place(wic), "bootloader": bootloader,
         "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "files": files,
     }
     with open(d.expand("%s/${IMAGE_NAME}.klex.json" % out), "w") as f:
@@ -173,26 +183,7 @@ def write_info(d):
     os.symlink(d.expand("${IMAGE_NAME}.klex.json"), path)
 
 
-def check(d):
-    import bb
-    results = []  # (state, title, detail)
-
-    def result(ok, title, detail="", warn=False):
-        results.append(("ok" if ok else "WARN" if warn else "FAIL", title, detail))
-
-    config, boot, system = (newest(d.expand("${WORKDIR}/build-wic/*.direct.p%d" % n)) for n in (1, 2, 3))
-    if not (config and boot and system):
-        bb.fatal("klex-os: the image needs the partitions config (1), boot A (2) and system A (3)")
-    slot = Slot(system)
-
-    files = run("mdir", "-i", config, "-b", "-a", "-/", "::/").decode(errors="replace").split()
-    files = [f for f in files if not f.endswith("/")]
-    result("::/.rugix/bootstrap" in files, "slot B and data are created at the first boot")
-    result(len(files) == 1, "nothing else in the config partition", " ".join(files) if len(files) != 1 else "")
-
-    result(secrets_place(os.path.realpath(d.expand("${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.wic"))) is not None,
-           "space for the secrets of klex provision")
-
+def check_fit(d, boot, initramfs, result):
     # Verified boot: U-Boot contains the key, the boot image is signed with it and
     # contains the root hash of this system
     fit = run("mtype", "-i", boot, "::/fitImage")
@@ -208,16 +199,48 @@ def check(d):
         key_info = ("not found in %s. The BSP has to add KLEX_KEY_DTB to the control device tree of U-Boot, "
                     "example: meta-bsp-qemuarm64" % (", ".join(map(os.path.basename, binaries)) or "u-boot*"))
     result(bool(with_key), "U-Boot contains the key of the boot image", key_info)
-    with open(d.expand("${KLEX_SLOT_DIR}/initramfs.cpio"), "rb") as f:
-        initramfs = f.read()
     result(len(fit) > 0 and b"signature-1" in fit and initramfs in fit, "signed boot image with kernel and root hash",
            "%.1f of %d MiB" % (len(fit) / MIB, BOOT_SIZE // MIB))
+
+
+def check(d):
+    import bb
+    results = []  # (state, title, detail)
+
+    def result(ok, title, detail="", warn=False):
+        results.append(("ok" if ok else "WARN" if warn else "FAIL", title, detail))
+
+    tryboot = d.getVar("KLEX_BSP_BOOT_FLOW") == "rpi-tryboot"
+    system_a = 4 if tryboot else 3
+    config, boot, system = (newest(d.expand("${WORKDIR}/build-wic/*.direct.p%d" % n)) for n in (1, 2, system_a))
+    if not (config and boot and system):
+        bb.fatal("klex-os: the image needs the partitions config (1), boot A (2) and system A (%d)" % system_a)
+    slot = Slot(system)
+
+    files = run("mdir", "-i", config, "-b", "-a", "-/", "::/").decode(errors="replace").split()
+    files = [f for f in files if not f.endswith("/")]
+    result("::/.rugix/bootstrap" in files, "slot B and data are created at the first boot")
+    expected = {"::/.rugix/bootstrap"} | ({"::/autoboot.txt"} if tryboot else set())
+    expected |= {"::/" + e.split(";")[-1] for e in d.getVar("KLEX_BSP_CONFIG_FILES").split()}
+    wrong = sorted(expected ^ set(files))
+    result(not wrong, "nothing else in the config partition", " ".join(wrong))
+
+    result(secrets_place(os.path.realpath(d.expand("${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.wic"))) is not None,
+           "space for the secrets of klex provision")
+
+    with open(d.expand("${KLEX_SLOT_DIR}/initramfs.cpio"), "rb") as f:
+        initramfs = f.read()
+    if tryboot:
+        import klex.tryboot
+        klex.tryboot.check(d, config, boot, initramfs, result)
+    else:
+        check_fit(d, boot, initramfs, result)
     result(verity_ok(system, initramfs), "system matches the signed root hash")
 
     # Slot
     result(slot.resolve("/usr/bin/rugix-ctrl") is not None and not slot.has_kernel(), "no second kernel in the system")
-    for name in ("/usr/bin/rugix-ctrl", "/usr/bin/fw_setenv", "/usr/libexec/klex-update-check", "/etc/fw_env.config",
-                 "/etc/klex/firewall.nft", "/usr/lib/sysctl.d/90-klex.conf", "/etc/rugix/system.toml", "/etc/rugix/bootstrapping.toml", "/etc/rugix/state/klex.toml"):
+    for name in (*(() if tryboot else ("/usr/bin/fw_setenv", "/etc/fw_env.config")),
+                 "/usr/bin/rugix-ctrl", "/usr/libexec/klex-update-check", "/etc/klex/firewall.nft", "/usr/lib/sysctl.d/90-klex.conf", "/etc/rugix/system.toml", "/etc/rugix/bootstrapping.toml", "/etc/rugix/state/klex.toml"):
         result(slot.resolve(name) is not None, "%s in the system" % name)
 
     telemetry = d.getVar("KLEX_TELEMETRY_URL")
@@ -236,7 +259,7 @@ def check(d):
     purls = [c.get("purl") or "" for c in components]
     recipes = [d.getVar("PREFERRED_PROVIDER_" + r) or r for r in d.getVar("KLEX_SBOM_RECIPES").split()] + ["rugix-ctrl"]
     missing = [r for r in recipes if not any(re.match(r"pkg:yocto/([^@?]*/)?%s@" % re.escape(r), p) for p in purls)]
-    result(bool(components) and not missing, "SBOM with kernel, U-Boot and klex-init",
+    result(bool(components) and not missing, "SBOM with " + ", ".join(recipes),
            "missing: " + ", ".join(missing) if missing else "%d components" % len(components))
 
     # Sizes
@@ -258,12 +281,13 @@ def check(d):
            ", ".join(" ".join(k[2:]) or k[0] for k in keys))
     watchdog = d.getVar("KLEX_BSP_WATCHDOG")
     result(watchdog != "none", "watchdog", watchdog if watchdog != "none" else "none, a frozen kernel stays frozen", warn=not prod)
-    import klex.bsp
-    config = d.expand("${DEPLOY_DIR_IMAGE}/klex-u-boot.config")
-    early = klex.bsp.uboot_watchdog(d, klex.bsp.parse_config(config) if os.path.exists(config) else {})
-    result(early is not None, "watchdog started by U-Boot", early or "no, a kernel that freezes early stays frozen", warn=True)
-    result(";" in d.getVar("KLEX_BSP_UBOOT_ENV"), "redundant U-Boot environment",
-           "" if ";" in d.getVar("KLEX_BSP_UBOOT_ENV") else "no, power loss while saving resets it to slot A", warn=True)
+    if not tryboot:
+        import klex.bsp
+        config = d.expand("${DEPLOY_DIR_IMAGE}/klex-u-boot.config")
+        early = klex.bsp.uboot_watchdog(d, klex.bsp.parse_config(config) if os.path.exists(config) else {})
+        result(early is not None, "watchdog started by U-Boot", early or "no, a kernel that freezes early stays frozen", warn=True)
+        result(";" in d.getVar("KLEX_BSP_UBOOT_ENV"), "redundant U-Boot environment",
+               "" if ";" in d.getVar("KLEX_BSP_UBOOT_ENV") else "no, power loss while saving resets it to slot A", warn=True)
 
     provision = d.getVar("KLEX_BSP_PROVISION")
     if provision:
@@ -275,20 +299,22 @@ def check(d):
         result(False, "provision.py of the board", "none, klex provision cannot load the image", warn=True)
 
     part = d.getVar("KLEX_BSP_PART")
+    created = "   (created at the first boot)"
+    slots = [("boot A", BOOT_SIZE, "   signed kernel"), ("system A", limit, ""), ("boot B", BOOT_SIZE, created), ("system B", limit, created)]
+    if tryboot:
+        slots = [slots[0], ("boot B", BOOT_SIZE, "   (empty)"), slots[1], slots[3]]
+    slots = ["    %-16s %-10s %d MiB%s" % (part + str(n), name, size // MIB, text) for n, (name, size, text) in enumerate(slots, 2)]
     lines = [
         "klex-os board report",
         "",
         d.expand("  Product     ${KLEX_PRODUCT_NAME} ${KLEX_PRODUCT_VERSION} (${KLEX_PRODUCT_ID}, ${KLEX_BUILD_TYPE})"),
         d.expand("  Platform    ${DISTRO_NAME} ${DISTRO_VERSION} (${KLEX_OS_COMMIT})"),
         d.expand("  Board       ${MACHINE}, boot flow ${KLEX_BSP_BOOT_FLOW}, console ${KLEX_BSP_CONSOLE}"),
-        d.expand("  U-Boot env  ${KLEX_BSP_UBOOT_ENV}"),
+        *([] if tryboot else [d.expand("  U-Boot env  ${KLEX_BSP_UBOOT_ENV}")]),
         "",
         "  Partitions",
         "    %-16s config     16 MiB" % (part + "1"),
-        "    %-16s boot A     %d MiB   signed kernel" % (part + "2", BOOT_SIZE // MIB),
-        "    %-16s system A   %d MiB" % (part + "3", limit // MIB),
-        "    %-16s boot B     %d MiB   (created at the first boot)" % (part + "4", BOOT_SIZE // MIB),
-        "    %-16s system B   %d MiB   (created at the first boot)" % (part + "5", limit // MIB),
+        *slots,
         "    %-16s data       rest       (created at the first boot)" % (part + "6"),
         "",
         "  Minimum disk size: %d MiB plus data" % ((16 + 2 * BOOT_SIZE // MIB) + 2 * limit // MIB + 8),
