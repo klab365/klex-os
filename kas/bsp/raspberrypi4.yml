@@ -25,4 +25,9 @@ local_conf_header:
     KLEX_BSP_WATCHDOG = "/dev/watchdog0"
     # Unlike the Raspberry Pi 5, a part of the firmware is not in the EEPROM
     KLEX_BSP_BOOT_FILES = "bootfiles/start4.elf;start4.elf bootfiles/fixup4.dat;fixup4.dat bcm2711-rpi-4-b.dtb"
-    KLEX_BSP_BOOT_RECIPES = "rpi-bootfiles"
+    KLEX_BSP_BOOT_RECIPES = "rpi-bootfiles klex-rpi-bootloader"
+    # Bootloader with the boot key, checks the signature of boot.img
+    KLEX_BSP_BOOTLOADER = "klex-bootloader.img"
+    # The board writes it into its EEPROM at the first start with the card
+    KLEX_BSP_CONFIG_FILES = "klex-bootloader/recovery.bin;recovery.bin klex-bootloader/pieeprom.upd;pieeprom.upd \
+        klex-bootloader/pieeprom.sig;pieeprom.sig"

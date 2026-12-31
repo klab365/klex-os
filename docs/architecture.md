@@ -100,8 +100,9 @@ flowchart TB
 ```
 
 Beim Raspberry Pi 4 und 5 gibt es kein U-Boot: Die Firmware im EEPROM wählt den Slot über
-`autoboot.txt` (tryboot). Die Signatur von `boot.img` prüft sie erst mit Secure Boot, das
-klex-os noch nicht unterstützt.
+`autoboot.txt` (tryboot). Beim Pi 4 prüft sie die Signatur von `boot.img`, der Schlüssel
+kommt beim ersten Start ins EEPROM. Im Chip verankert ist er noch nicht, und der Pi 5 prüft
+noch nicht.
 
 ## Update und Rückfall
 

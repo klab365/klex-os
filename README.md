@@ -16,7 +16,8 @@ device          signed boot image + verified system, twice (A/B) + data
 Diagrams (German): [docs/architecture.md](docs/architecture.md)
 
 **Status:** everything below is tested on QEMU arm64. On a Raspberry Pi 4, start,
-updates and fallback are tested with a dev image, power loss and prod images not yet. The
+signatures, updates and fallback are tested with a dev image, power loss and prod images
+not yet. The
 image for the Raspberry Pi 5 is only built. The use from a separate product repo with the
 private klex-os repo and container apps are the next steps.
 
@@ -59,7 +60,7 @@ example in CI. Without a terminal it never asks, it stops with a message.
 | `klex build [config]`     | builds the product                                           | `build/images`   |
 | `klex keys [config]`      | creates the keys of the product once, later checks them      | see below        |
 | `klex release [config]`   | prod build with signed update, SBOM and checksums            | `build/releases` |
-| `klex provision [config]` | loads an image onto a device: `--image`, `--device`, `--secrets`, `--yes` | log in `build`   |
+| `klex provision [config]` | loads an image onto a device: `--image`, `--device`, `--secrets`, `--bootloader`, `--yes` | log in `build`   |
 | `klex logs <device>`      | shows the logs of a device over SSH, `--save` for support    | `build/logs`     |
 | `klex kas <args>`         | runs `kas-container`, e.g. `klex kas shell <config>`         |                  |
 
@@ -399,9 +400,16 @@ first partition and starts a new version once (*tryboot*, boot flow `rpi-tryboot
 partition of a slot contains `boot.img` with kernel, device trees, `klex-init` and the root
 hash, and its signature `boot.sig`. So updates also replace the device trees.
 
-- **The signature of `boot.img` is not checked yet.** That needs secure boot of the Raspberry
-  Pi, which is enabled permanently in the chip and not supported by klex-os yet. Until then,
-  somebody with physical access or root can start another kernel.
+- **Raspberry Pi 4: the bootloader checks the signature of `boot.img`.** At the first start with
+  the card, the board writes a bootloader with the public part of `boot.pem` into its EEPROM and
+  restarts. Do not disconnect the power then. Afterwards it only starts images signed with this
+  key, so a device with a dev image does not start prod images and vice versa.
+- To load only the bootloader, for example with another key: `klex provision --bootloader`. To
+  undo it: write "Misc utility images > Bootloader > SD Card Boot" with the Raspberry Pi Imager
+  to a card and start it once. A product that does not want it sets `KLEX_BSP_CONFIG_FILES = ""`.
+- **Nothing is burned into the chip.** Somebody with physical access or root can still replace the
+  bootloader. Only burning the key prevents that, which klex-os does not support yet.
+- Raspberry Pi 5: the signature is not checked yet.
 - The firmware only supports RSA keys with 2048 bits, `klex keys` creates such a `boot.pem`.
 - Wi-Fi and Bluetooth need firmware with an own license, a product that uses them has to add it.
 

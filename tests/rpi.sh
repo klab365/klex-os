@@ -2,8 +2,9 @@
 # Tests update, confirmation and fallback on a real Raspberry Pi with a dev image:
 #   tests/rpi.sh <ip address> <directory> [serial port]
 # It overwrites the slots of the device. The directory contains a dev build with
-# klex-test-fault (tests/layers): 0.2.0.rugixb, 0.2.0.hash, and frozen.img.gz, its boot
-# partition with a kernel that is an endless loop.
+# klex-test-fault (tests/layers): 0.2.0.rugixb, 0.2.0.hash, and the files of
+# tests/make_rpi_boot_images.py. Boot images with a wrong signature are only tested if the
+# bootloader of the device checks it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 HOST=$1; Q=$2; TTY=${3:-}
@@ -80,8 +81,17 @@ break_other "Crashing service" 'mkdir -p /data/test; echo crash > /data/test/fau
 check "reason is in the log" ok "$(dev 'journalctl --no-pager -u klex-boot-confirm' | grep -c 'not healthy.*klex-test-fault.service' >/dev/null && echo ok)"
 break_other "Frozen system" 'mkdir -p /data/test; echo freeze > /data/test/fault' "$B$A"
 break_other "Changed system" "printf changed | dd of=/dev/mmcblk0p$SYSTEM bs=1 seek=1144 2>/dev/null" "$B$A"
-dev 'cat > /data/frozen.gz' < "$Q/frozen.img.gz"
-break_other "Kernel that freezes at once" "gunzip -c /data/frozen.gz > /dev/mmcblk0p$BOOT; rm /data/frozen.gz" "$A"
+boot_image() { # title, image
+  dev 'cat > /data/boot.gz' < "$Q/$2.img.gz"
+  break_other "$1" "gunzip -c /data/boot.gz > /dev/mmcblk0p$BOOT; rm /data/boot.gz" "$A"
+}
+boot_image "Kernel that freezes at once" frozen
+if [ "$(dev 'hexdump -e "1/1 \"%02x\"" /proc/device-tree/chosen/bootloader/signed' 2>/dev/null | tr -d 0)" != "" ]; then
+  boot_image "Kernel signed with another key" wrong-key
+  boot_image "Kernel without signature" unsigned
+else
+  echo "SKIP  signatures, the bootloader of this device does not check them"
+fi
 break_other "Empty boot partition" "dd if=/dev/zero of=/dev/mmcblk0p$BOOT bs=1M count=64 2>/dev/null" "$A"
 
 echo

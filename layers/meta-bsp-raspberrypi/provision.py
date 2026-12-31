@@ -11,6 +11,14 @@ from klexcli.board import Board, BoardError, Device
 class RaspberryPi(Board):
     contract = 1
     holder = None
+    bootloader_steps = (
+        "Disconnect the power, insert this card, connect the power.",
+        "Wait until the green LED flashes fast, a monitor becomes green.",
+        "Disconnect the power and take the card out.",
+        "Write the image to a card: klex provision without --bootloader.",
+        "Undo it: write \"Misc utility images > Bootloader > SD Card Boot\" with the Raspberry Pi Imager "
+        "and start it once. Nothing is burned into the chip.",
+    )
 
     def output(self, *command):
         return self.run(*command, stdout=subprocess.PIPE).stdout

@@ -95,7 +95,7 @@ def create(d, out, kernel):
     run("mkdosfs", "-n", "BOOT", "-C", out + "/boot-b.img", str(BOOT_SIZE // 1024))
 
 
-def check(d, boot, initramfs, result):
+def check(d, config, boot, initramfs, result):
     """Checks the boot partition that is really in the image."""
     import subprocess
     import tempfile
@@ -118,4 +118,30 @@ def check(d, boot, initramfs, result):
                    + [n for _, n in boot_files(d)] if "::/" + n not in names]
         result(not missing and run("mtype", "-i", inner, "::/initramfs.cpio") == initramfs,
                "boot.img with kernel, device trees and root hash", "missing: " + ", ".join(missing) if missing else "")
-    result(False, "signature checked by the board", "no, secure boot of the Raspberry Pi is not supported yet", warn=True)
+    check_bootloader(d, config, result)
+
+
+def check_bootloader(d, partition, result):
+    """The bootloader in the EEPROM needs the public key to check boot.img."""
+    from klex.image import run
+    title = "bootloader that checks the signature"
+    if not d.getVar("KLEX_BSP_BOOTLOADER"):
+        result(False, title, "not available for this board yet, a changed kernel is started", warn=True)
+        return
+    modulus = run("openssl", "rsa", "-in", d.getVar("KLEX_BOOT_KEY"), "-noout", "-modulus").decode().strip().split("=")[-1]
+    # The bootloader has the key in little endian
+    key = bytes.fromhex(modulus.zfill(512))[::-1]
+    card = d.expand("${DEPLOY_DIR_IMAGE}/${KLEX_BSP_BOOTLOADER}")
+    with open(card, "rb") as f:
+        data = f.read()
+    first = [e.split(";")[-1] for e in d.getVar("KLEX_BSP_CONFIG_FILES").split() if e.endswith("pieeprom.upd")]
+    if first:
+        image = run("mtype", "-i", partition, "::/" + first[0])
+        digest = run("mtype", "-i", partition, "::/pieeprom.sig").decode(errors="replace").split("\n")[0]
+        result(key in image and digest == hashlib.sha256(image).hexdigest() and image in data,
+               "the first start loads the same bootloader")
+    result(len(modulus) > 500 and key in data and b"SIGNED_BOOT=1" in data, title,
+           "loaded at the first start" if first else "load it once with klex provision --bootloader")
+    # Options like program_pubkey=1 cannot be undone, so nothing else is allowed
+    config = run("mtype", "-i", card + "@@1M", "::/config.txt")
+    result(config == b"uart_2ndstage=1\n", "the bootloader card burns nothing into the chip")

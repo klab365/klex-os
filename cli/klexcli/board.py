@@ -45,6 +45,9 @@ class Device:
 class Board(abc.ABC):
     # The version of the contract the board was written for
     contract = None
+    # Optional: what the user has to do on the board with the card that
+    # "klex provision --bootloader" has written, one text per step
+    bootloader_steps = ()
 
     def __init__(self, image_dir, project_dir):
         # image_dir also contains the files of KLEX_BSP_PROVISION_FILES

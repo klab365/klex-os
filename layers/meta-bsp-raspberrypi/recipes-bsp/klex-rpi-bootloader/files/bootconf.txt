@@ -1,0 +1,11 @@
+# Configuration of the bootloader in the EEPROM. BOOT_UART is added by the recipe.
+[all]
+# Only start a boot.img with a valid signature
+SIGNED_BOOT=1
+# Only from the SD card, again and again
+BOOT_ORDER=0xf1
+NET_INSTALL_AT_POWER_ON=0
+# No other bootloader from the SD card, except with a recovery card
+ENABLE_SELF_UPDATE=0
+# Covers a bootloader that hangs, ends when Linux is started
+BOOT_WATCHDOG_TIMEOUT=60

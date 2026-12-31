@@ -104,6 +104,8 @@ Repo
   It changes the boot partition after an update unless the partition contains `boot.img`.
 - macOS mounts a card as soon as nobody has it open and creates files on it. `provision.py` has
   to keep it open between writing and comparing.
+- Options like `program_pubkey=1` in a `config.txt` for `recovery.bin` change the chip of the
+  Raspberry Pi and can never be undone. Never add them without an explicit order.
 - `system.img` must not be changed after `do_klex_slot`, also not by wic (`--label` writes
   into it). It would break the root hash.
 - Use `IMAGE_LINK_NAME`, not `IMAGE_NAME`, for files of earlier tasks: its time stamp is newer

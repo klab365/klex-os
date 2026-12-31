@@ -162,11 +162,17 @@ def write_info(d):
         files["provision.py"] = link + ".provision.py"
         shutil.copyfile(d.getVar("KLEX_BSP_PROVISION"), "%s/%s.provision.py" % (out, link))
         files.update({f: f for f in d.getVar("KLEX_BSP_PROVISION_FILES").split()})
+    bootloader = None
+    if d.getVar("KLEX_BSP_BOOTLOADER"):
+        files["bootloader.img"] = d.getVar("KLEX_BSP_BOOTLOADER")
+        with open(d.expand("${DEPLOY_DIR_IMAGE}/${KLEX_BSP_BOOTLOADER}"), "rb") as f:
+            bootloader = {"sha256": hashlib.sha256(f.read()).hexdigest(),
+                          "public_dev_key": d.getVar("KLEX_BOOT_KEY") == d.getVar("KLEX_DEV_BOOT_KEY")}
     info = {
         "product_id": d.getVar("KLEX_PRODUCT_ID"), "product_name": d.getVar("KLEX_PRODUCT_NAME"),
         "version": d.getVar("KLEX_PRODUCT_VERSION"), "build_type": d.getVar("KLEX_BUILD_TYPE"),
         "machine": d.getVar("MACHINE"), "klex_os_commit": d.getVar("KLEX_OS_COMMIT"), "sha256": h.hexdigest(),
-        "secrets": secrets_place(wic),
+        "secrets": secrets_place(wic), "bootloader": bootloader,
         "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "files": files,
     }
     with open(d.expand("%s/${IMAGE_NAME}.klex.json" % out), "w") as f:
@@ -215,6 +221,7 @@ def check(d):
     files = [f for f in files if not f.endswith("/")]
     result("::/.rugix/bootstrap" in files, "slot B and data are created at the first boot")
     expected = {"::/.rugix/bootstrap"} | ({"::/autoboot.txt"} if tryboot else set())
+    expected |= {"::/" + e.split(";")[-1] for e in d.getVar("KLEX_BSP_CONFIG_FILES").split()}
     wrong = sorted(expected ^ set(files))
     result(not wrong, "nothing else in the config partition", " ".join(wrong))
 
@@ -225,7 +232,7 @@ def check(d):
         initramfs = f.read()
     if tryboot:
         import klex.tryboot
-        klex.tryboot.check(d, boot, initramfs, result)
+        klex.tryboot.check(d, config, boot, initramfs, result)
     else:
         check_fit(d, boot, initramfs, result)
     result(verity_ok(system, initramfs), "system matches the signed root hash")
