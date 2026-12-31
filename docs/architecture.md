@@ -179,7 +179,7 @@ flowchart LR
 flowchart LR
   s1["Base, updates,<br/>fallback, klex, SBOM<br/>tested in QEMU"] --> s2["Hardening and<br/>verified boot<br/>tested in QEMU"]
   s2 --> s3["Raspberry Pi 4<br/>signatures, updates, fallback<br/>tested on the device"]
-  s3 --> s4["Key in the chip,<br/>encrypt the data"]
+  s3 --> s4["More boards with<br/>the same base"]
   s4 --> s5["Container apps<br/>and ADK"]
   s5 --> s6["WASM"]
 

@@ -373,7 +373,7 @@ Limits:
 
 - **U-Boot itself is not verified.** That needs keys in the SoC and depends on the board.
   Until then, somebody with physical access can replace it.
-- `/data` is not encrypted.
+- `/data` is not encrypted, on purpose: the base stays simple. A product that needs it has to add it.
 - Root can select the other slot, which may contain the previous version.
 - Outgoing connections are not restricted.
 - With `KLEX_TELEMETRY_URL`, the complete journal leaves the device. Software must not log secrets.

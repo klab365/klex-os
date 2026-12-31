@@ -8,7 +8,8 @@ rules and the traps.
 
 A Yocto platform (Wrynose, 6.0 LTS) that products include as a library through kas. Goal:
 the same secure base on every board, a new board needs as little as possible, and mistakes
-are found by the build instead of on the device.
+are found by the build instead of on the device. The base stays simple: secure start, reliable
+updates with fallback and logs, the same on every board. Everything else belongs into a product.
 
 Three parts with clear borders:
 
