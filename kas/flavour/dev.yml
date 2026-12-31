@@ -13,6 +13,7 @@ local_conf_header:
         i2c-tools \
         tcpdump \
         htop \
+        util-linux-lsblk \
     "
     # Login on the console without a password, never use this for prod
     EXTRA_IMAGE_FEATURES += "empty-root-password"

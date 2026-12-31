@@ -416,6 +416,7 @@ U-Boot environment config, Rugix config and login console from a few values.
 1. Copy `kas/bsp/qemuarm64.yml` to `kas/bsp/<board>.yml` and fill in the values. They are
    explained in the file.
 2. Create `layers/meta-bsp-<board>` with what depends on the hardware:
+   - the machine `klex-<board>` in `conf/machine`, which includes the one of the vendor
    - a working U-Boot and kernel, usually from the layer of the vendor
    - if their recipes have other names than `u-boot` and `linux-yocto`: a `.bbappend` with
      `require recipes-bsp/u-boot/klex-u-boot.inc` or `require recipes-kernel/linux/klex-kernel.inc`

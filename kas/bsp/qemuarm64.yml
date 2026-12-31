@@ -4,7 +4,8 @@
 header:
   version: 14
 
-machine: qemuarm64
+# Defined in layers/meta-bsp-qemuarm64/conf/machine
+machine: klex-qemuarm64
 
 repos:
   klex-os:
