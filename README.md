@@ -240,6 +240,7 @@ The build stops at once if something required is missing, and lists all mistakes
 | `KLEX_SYSTEM_SIZE`     | `1GiB`     | size of a system slot. Cannot be changed on delivered devices    |
 | `KLEX_LOG_SIZE`        | `64M`      | maximum size of the journal                                      |
 | `KLEX_TELEMETRY_URL`   | empty      | server for logs and metrics, see [Logs and metrics](#logs-and-metrics) |
+| `KLEX_APP_RUNTIMES`    | empty      | kinds of apps that can be installed, only `binary` so far, see [Apps](#apps) |
 
 From the environment or `.env`. The keys never belong into the kas file:
 
@@ -258,10 +259,41 @@ From the environment or `.env`. The keys never belong into the kas file:
 | ------------------------ | ------------------------------------------------------------------------------- |
 | more packages            | `IMAGE_INSTALL` in the image recipe                                             |
 | secret of a device       | file in `/data/klex/secrets`, see [Secrets](#secrets)                           |
+| app with its own updates | `KLEX_APP_RUNTIMES`, see [Apps](#apps)                                         |
 | open a port              | file in `/etc/klex/firewall.d`, e.g. `tcp dport 443 accept`                     |
 | keep more data           | file in `/etc/rugix/state`, see `klex.toml` of `klex-rugix-conf`                |
 | Wi-Fi, Bluetooth, ...    | `DISTRO_FEATURES:append = " wifi"` and the packages, they are off by default    |
 | bundled software in SBOM | `CYCLONEDX_EXTRA_BOM_FILES` in the recipe                                       |
+
+### Apps
+
+Apps are installed and updated without an update of the system, and their developers need neither
+Yocto nor kas. `rugix-ctrl apps` does this on the device. The product allows it:
+
+```yaml
+local_conf_header:
+  apps: |
+    KLEX_APP_RUNTIMES = "binary"
+```
+
+`binary` is one program that runs as systemd service. Containers (`docker`) are planned. The program
+should be static, e.g. Go with `CGO_ENABLED=0` or Rust with musl. Otherwise it depends on the
+libraries of the system, and glibc must not be older than the one it was built with.
+
+`tests/apps/hello` is a complete example. It is packed and signed with `rugix-bundler`, which exists
+for Linux, and with the same key as the updates of the system:
+
+```bash
+rugix-bundler apps pack binary --app hello --service hello.service hello hello-unsigned.rugixb
+rugix-bundler signatures sign hello-unsigned.rugixb update.crt update.key hello.rugixb
+ssh root@<device> rugix-ctrl apps install - < hello.rugixb
+ssh root@<device> rugix-ctrl apps logs hello
+```
+
+- Use `Type=notify` in the service. An app update is only undone if the start of the service fails.
+  With `Type=simple`, a program that crashes right after its start counts as started.
+- Data belongs into `${DATA_DIR}`, it is kept in updates.
+- A failed app also undoes an update of the system that is not confirmed yet.
 
 ## How a device works
 
@@ -376,6 +408,8 @@ Limits:
 - `/data` is not encrypted, on purpose: the base stays simple. Planned as option for boards with a
   TPM: Rugix can encrypt it with a key in the TPM (`luks2-tpm2`). A key in a file on the same disk
   would not protect anything.
+- Apps run as root if their service does not set another user, and are signed with the key for
+  updates of the system. Whoever can sign apps can also sign updates.
 - Root can select the other slot, which may contain the previous version.
 - Outgoing connections are not restricted.
 - With `KLEX_TELEMETRY_URL`, the complete journal leaves the device. Software must not log secrets.

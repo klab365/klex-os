@@ -1,0 +1,12 @@
+[Unit]
+Description=Finish app updates that were interrupted, e.g. by a power loss
+Wants=klex-apps-restore.service
+After=multi-user.target klex-apps-restore.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@BINDIR@/rugix-ctrl apps recover
+
+[Install]
+WantedBy=multi-user.target

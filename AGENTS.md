@@ -54,6 +54,7 @@ mise run clean                                 # delete the work volume, asks fi
 | partitions, Rugix, env config | `recipes-bsp/klex-board`, `files/wic/klex-ab.wks.in`                |
 | confirmation, update check, persistent paths | `recipes-core/klex-rugix-conf`                       |
 | logs and metrics to a server  | `recipes-core/klex-telemetry`, `recipes-extended/fluentbit`, `lib/klex/telemetry.py` |
+| apps (`KLEX_APP_RUNTIMES`)    | `recipes-core/klex-apps`, `lib/klex/apps.py`, example in `tests/apps/hello` |
 | secrets of a device           | `cli/klexcli/secrets.py`, `recipes-core/klex-secrets`, `secrets_place` in `lib/klex/image.py` |
 | firewall, sysctl, mounts      | `recipes-core/klex-hardening`                                       |
 
@@ -121,6 +122,8 @@ Repo
   without `retry_limit: no_limits` data is lost. Not every combination of its options compiles.
 - A failed unit undoes an update. Services that depend on the network need `Restart=always` and
   `StartLimitIntervalSec=0`.
+- Apps are in `/run/rugix/state/apps`, which stays executable, `/data` is `noexec`. Rugix only undoes
+  the update of a binary app if `systemctl start` fails, so apps need `Type=notify`.
 - Dev and prod builds replace each other in the deploy directory, `klex build` copies them out.
 - The image has no `timeout`, `netstat` or `chrt`, `dd` has no `conv=`, and BusyBox `head` and `tail` need `-n`.
 - Changing the CPUs of the podman machine invalidates the parse cache, the next build can
