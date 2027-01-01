@@ -77,7 +77,9 @@ Without `KLEX_APP_CERT` in the system, leave out `--root-cert`. Other commands o
 | Tag | Built from |
 |---|---|
 | `edge` | the branch `wrynose` |
-| `0.1.0` | the git tag `sdk-v0.1.0` |
+| `0.1.0` and so on | a release, see [CHANGELOG.md](CHANGELOG.md). Use this in CI |
 
-`.github/workflows/sdk.yml` builds, tests and pushes the image for arm64 and amd64.
+`.github/workflows/sdk.yml` builds, tests and pushes the image for arm64 and amd64. Releases are made by
+release-please: it collects the changes in a pull request, merging it creates the version.
+
 Test a local build: `podman build -t klex-sdk sdk && sdk/test.sh klex-sdk`

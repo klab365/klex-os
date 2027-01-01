@@ -1,13 +1,18 @@
-# Builds and tests klex-sdk. Pushes it from wrynose (edge) and from tags sdk-v* (version).
+# Builds and tests klex-sdk. On wrynose, it pushes the image as "edge" and release-please
+# prepares a release as pull request. Merging that one pushes the image with its version.
 name: klex-sdk
 
 on:
   pull_request:
-    paths: [sdk/**, tests/apps/hello-go/**, .github/workflows/sdk.yml]
+    paths: &paths
+      - sdk/**
+      - tests/apps/hello-go/**
+      - .github/workflows/sdk.yml
+      - release-please-config.json
+      - .release-please-manifest.json
   push:
     branches: [wrynose]
-    tags: ["sdk-v*"]
-    paths: [sdk/**, tests/apps/hello-go/**, .github/workflows/sdk.yml]
+    paths: *paths
 
 permissions:
   contents: read
@@ -25,9 +30,27 @@ jobs:
       - run: docker build -t klex-sdk -f sdk/Containerfile sdk
       - run: ENGINE=docker sdk/test.sh klex-sdk
 
-  push:
+  # In the same workflow as the push: a tag that is set with the token of GitHub Actions
+  # does not start another workflow
+  release:
     if: github.event_name == 'push'
     needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      created: ${{ steps.release.outputs['sdk--release_created'] }}
+      version: ${{ steps.release.outputs['sdk--version'] }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          target-branch: wrynose
+
+  push:
+    needs: release
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -36,9 +59,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - id: tag
+      - id: tags
+        env:
+          CREATED: ${{ needs.release.outputs.created }}
+          VERSION: ${{ needs.release.outputs.version }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then echo "tag=${GITHUB_REF_NAME#sdk-v}"; else echo "tag=edge"; fi >> "$GITHUB_OUTPUT"
+          tags=ghcr.io/klab365/klex-sdk:edge
+          if [ "$CREATED" = true ]; then tags="$tags,ghcr.io/klab365/klex-sdk:$VERSION"; fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
       # Only for the few commands in the Containerfile of the other architecture
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -53,4 +81,4 @@ jobs:
           file: sdk/Containerfile
           platforms: linux/arm64,linux/amd64
           push: true
-          tags: ghcr.io/klab365/klex-sdk:${{ steps.tag.outputs.tag }}
+          tags: ${{ steps.tags.outputs.tags }}
