@@ -100,9 +100,13 @@ Repo
   also if the user writes in another language.
 - `examples/<board>/kas.yml` is the prod build, `dev.yml` adds the dev flavour.
 - `tests/layers` is only for `test:qemu`, never include it in a product.
-- Titles of pull requests start with `feat:`, `fix:`, `docs:`, `chore:` ... (Conventional Commits) and are
-  merged with squash. release-please makes the versions of `klex-sdk` from them, only changes in `sdk/` count.
-  Never edit `sdk/version.txt`, `sdk/CHANGELOG.md` or `.release-please-manifest.json` by hand.
+- Commits and titles of pull requests are [Conventional Commits](https://www.conventionalcommits.org):
+  `<type>: <what changes>`, e.g. `feat: add container apps`. Types: `feat`, `fix`, `docs`, `test`, `refactor`,
+  `build`, `ci`, `chore`. Changes that break something for users get a `!`: `feat!: ...`.
+- Merge with squash, the title of the pull request becomes the commit. release-please makes the versions of
+  `klex-sdk` from it: `fix` 0.1.1, `feat` 0.2.0, other types no release. Only changes in `sdk/` count. Without
+  a valid type, there is silently no release. Never edit `sdk/version.txt`, `sdk/CHANGELOG.md` or
+  `.release-please-manifest.json` by hand.
 - Work in feature branches, merge with a pull request into `wrynose`. There is no `main`.
 - Never commit `build/`, `.env` or `examples/*/keys/`.
 - Keep README.md, this file, `docs/architecture.md` and `docs/machines` up to date. All pages in
