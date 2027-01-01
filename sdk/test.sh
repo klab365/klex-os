@@ -12,7 +12,7 @@ echo program > "$dir/hello"; chmod 755 "$dir/hello"
 
 user=()
 if [ "${ENGINE:-podman}" = docker ]; then user=(--user "$(id -u):$(id -g)"); fi
-commands=$(awk '/^## 3/ { exit } /^```/ { on = !on; next } on && !/^alias/' sdk/README.md)
+commands=$(awk '/^## 3/ { exit } /^```/ { on = /bash/; next } on && !/^alias/' sdk/README.md)
 # The functions replace the alias, so that exactly the documented commands are tested
 klex-sdk() { "${ENGINE:-podman}" run --rm ${user[@]+"${user[@]}"} ${options[@]+"${options[@]}"} --security-opt label=disable -v "$dir:/src" "$image" "$@"; }
 options=("$@")

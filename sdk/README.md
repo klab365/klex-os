@@ -33,8 +33,26 @@ The certificate of the signer is valid for two years. Devices check it when an a
 
 ## 2. Pack and sign
 
-`hello` is a static program for the device, `hello.service` its systemd service. Example:
-[tests/apps/hello](../tests/apps/hello).
+`hello` is a static program for the device, e.g. built with
+`CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o hello .`, and `hello.service` its systemd service:
+
+```ini
+[Unit]
+Description=klex-os test app
+
+[Service]
+Type=notify
+Environment=DATA_DIR=${DATA_DIR}
+ExecStart=${GENERATION_DIR}/hello
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+- Rugix replaces `${GENERATION_DIR}` (the files of this version) and `${DATA_DIR}` (data, kept in updates).
+- With `Type=notify`, the program has to send `READY=1` to `$NOTIFY_SOCKET` when it works. If it does not,
+  the update is undone. With `Type=simple`, a crash right after the start is not noticed.
 
 ```bash
 klex-sdk rugix-bundler apps pack binary --app hello --service hello.service hello ./hello-unsigned.rugixb
@@ -50,7 +68,8 @@ klex-sdk rugix-bundler signatures verify hello.rugixb app-ca.crt
 ssh root@<device> rugix-ctrl apps install --root-cert /etc/rugix/app-root.crt - < hello.rugixb
 ```
 
-More about apps on the device: [README of klex-os](../README.md#apps).
+Without `KLEX_APP_CERT` in the system, leave out `--root-cert`. Other commands on the device:
+`rugix-ctrl apps list`, `info hello`, `logs hello`, `rollback hello` and `remove hello`.
 
 ## Versions
 
