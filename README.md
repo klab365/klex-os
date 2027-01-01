@@ -503,3 +503,8 @@ One branch per Yocto LTS release, `wrynose` is the default branch.
 It overwrites the slots of the device.
 
 `test:qemu` uses its own keys in `build/qemu`. Other tasks: `mise tasks`.
+
+## License
+
+[MIT](LICENSE). Patches (`*.patch`) have the license of the software they change. Images built with
+klex-os contain software with other licenses, see the SBOM.
