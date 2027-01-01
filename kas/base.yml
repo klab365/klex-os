@@ -45,8 +45,9 @@ repos:
 
   meta-rugix:
     url: https://github.com/rugix/meta-rugix.git
-    branch: wrynose
-    commit: 06df41c49ae38c551fdd2762c9a76b11b7529ec3
+    # RUGIX_FEATURES only exists in main, which supports wrynose, too
+    branch: main
+    commit: 461a0ee9f7be24e3a9a5a1a91af7eddb3752db01
     layers:
       meta-rugix-core:
 
