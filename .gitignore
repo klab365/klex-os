@@ -14,3 +14,8 @@ __pycache__/
 
 # Everybody creates own keys for the examples. In a product, commit keys/
 examples/*/keys/
+
+# Built test apps
+tests/apps/hello/hello
+tests/apps/hello-rust/target/
+*.rugixb

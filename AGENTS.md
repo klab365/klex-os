@@ -54,7 +54,7 @@ mise run clean                                 # delete the work volume, asks fi
 | partitions, Rugix, env config | `recipes-bsp/klex-board`, `files/wic/klex-ab.wks.in`                |
 | confirmation, update check, persistent paths | `recipes-core/klex-rugix-conf`                       |
 | logs and metrics to a server  | `recipes-core/klex-telemetry`, `recipes-extended/fluentbit`, `lib/klex/telemetry.py` |
-| apps                          | `lib/klex/apps.py` translates `KLEX_APP_RUNTIMES` to `RUGIX_FEATURES` of `meta-rugix`, `KLEX_APP_CERT` in `recipes-core/klex-rugix-conf`, example in `tests/apps/hello` |
+| apps                          | `lib/klex/apps.py` translates `KLEX_APP_RUNTIMES` to `RUGIX_FEATURES` of `meta-rugix`, `KLEX_APP_CERT` in `recipes-core/klex-rugix-conf`, examples in `tests/apps` |
 | image for app developers      | `/sdk`, built by `/.github/workflows/sdk.yml`. `sdk/test.sh` runs the commands of `sdk/README.md` |
 | secrets of a device           | `cli/klexcli/secrets.py`, `recipes-core/klex-secrets`, `secrets_place` in `lib/klex/image.py` |
 | firewall, sysctl, mounts      | `recipes-core/klex-hardening`                                       |

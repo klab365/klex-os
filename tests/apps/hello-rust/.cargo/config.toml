@@ -1,0 +1,7 @@
+# Static program for the device. The linker comes with Rust, so this also works on macOS
+# and needs no C compiler. Crates with C code need one, e.g. cargo-zigbuild.
+[build]
+target = "aarch64-unknown-linux-musl"
+
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"

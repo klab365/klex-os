@@ -282,7 +282,7 @@ should be static, e.g. Go with `CGO_ENABLED=0` or Rust with musl. Otherwise it d
 libraries of the system, and glibc must not be older than the one it was built with.
 
 App developers pack and sign with the container image [klex-sdk](sdk/README.md), which also
-describes the keys. `tests/apps/hello` is a complete example. On the device:
+describes the keys. Examples: `tests/apps/hello` (Go) and `tests/apps/hello-rust`. On the device:
 
 ```bash
 ssh root@<device> rugix-ctrl apps install --root-cert /etc/rugix/app-root.crt - < hello.rugixb
