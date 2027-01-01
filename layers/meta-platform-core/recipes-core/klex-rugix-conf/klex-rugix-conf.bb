@@ -26,11 +26,16 @@ do_install() {
         printf '[signatures]\nroots = ["${sysconfdir}/rugix/update-root.crt"]\n' > ${D}${sysconfdir}/rugix/ctrl.toml
     fi
 
+    if [ -n "${KLEX_APP_CERT}" ]; then
+        install -m 0644 "${KLEX_APP_CERT}" ${D}${sysconfdir}/rugix/app-root.crt
+    fi
+
     install -m 0755 ${S}/klex-update-check.sh ${D}${libexecdir}/klex-update-check
     install -m 0755 ${S}/klex-boot-confirm.sh ${D}${libexecdir}/klex-boot-confirm
     sed 's#@LIBEXECDIR@#${libexecdir}#' ${S}/klex-boot-confirm.service > ${D}${systemd_system_unitdir}/klex-boot-confirm.service
 }
 do_install[file-checksums] += "${@'${KLEX_UPDATE_CERT}:True' if d.getVar('KLEX_UPDATE_CERT') else ''}"
+do_install[file-checksums] += "${@'${KLEX_APP_CERT}:True' if d.getVar('KLEX_APP_CERT') else ''}"
 
 FILES:${PN} += "/data ${systemd_unitdir}/journald.conf.d"
 RDEPENDS:${PN} = "rugix-ctrl"

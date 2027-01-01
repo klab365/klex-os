@@ -54,6 +54,8 @@ mise run clean                                 # delete the work volume, asks fi
 | partitions, Rugix, env config | `recipes-bsp/klex-board`, `files/wic/klex-ab.wks.in`                |
 | confirmation, update check, persistent paths | `recipes-core/klex-rugix-conf`                       |
 | logs and metrics to a server  | `recipes-core/klex-telemetry`, `recipes-extended/fluentbit`, `lib/klex/telemetry.py` |
+| apps                          | `lib/klex/apps.py` translates `KLEX_APP_RUNTIMES` to `RUGIX_FEATURES` of `meta-rugix`, `KLEX_APP_CERT` in `recipes-core/klex-rugix-conf`, examples in `tests/apps` |
+| image for app developers      | `/sdk`, built by `/.github/workflows/sdk.yml`. `sdk/test.sh` runs the commands of `sdk/README.md` |
 | secrets of a device           | `cli/klexcli/secrets.py`, `recipes-core/klex-secrets`, `secrets_place` in `lib/klex/image.py` |
 | firewall, sysctl, mounts      | `recipes-core/klex-hardening`                                       |
 
@@ -72,6 +74,7 @@ Base and boards
   them into a board layer.
 - klex-os layers are declared under the repo key `klex-os` without `url`: here it is this
   repo, a product adds the `url`. Never rename the key, never use `path: layers/...`.
+- Settings of a product are always `KLEX_` variables. Names of Rugix or Yocto layers stay inside of the base.
 - Every image uses `inherit klex-image`. Persistent data belongs in `/data`,
   secrets of a device in `/data/klex/secrets`, never in the image or an update.
 - Pin upstream layers to commits in `kas/base.yml`.
@@ -97,6 +100,9 @@ Repo
   also if the user writes in another language.
 - `examples/<board>/kas.yml` is the prod build, `dev.yml` adds the dev flavour.
 - `tests/layers` is only for `test:qemu`, never include it in a product.
+- Titles of pull requests start with `feat:`, `fix:`, `docs:`, `chore:` ... (Conventional Commits) and are
+  merged with squash. release-please makes the versions of `klex-sdk` from them, only changes in `sdk/` count.
+  Never edit `sdk/version.txt`, `sdk/CHANGELOG.md` or `.release-please-manifest.json` by hand.
 - Work in feature branches, merge with a pull request into `wrynose`. There is no `main`.
 - Never commit `build/`, `.env` or `examples/*/keys/`.
 - Keep README.md, this file, `docs/architecture.md` and `docs/machines` up to date. All pages in
@@ -121,6 +127,12 @@ Repo
   without `retry_limit: no_limits` data is lost. Not every combination of its options compiles.
 - A failed unit undoes an update. Services that depend on the network need `Restart=always` and
   `StartLimitIntervalSec=0`.
+- `KLEX_APP_CERT` only applies with `rugix-ctrl apps install --root-cert /etc/rugix/app-root.crt`. Never add it
+  to `roots` in `ctrl.toml`, the key for apps could then sign updates of the system.
+- Apps are in `/run/rugix/state/apps`, which stays executable, `/data` is `noexec`. Rugix only undoes
+  the update of a binary app if `systemctl start` fails, so apps need `Type=notify`.
+- `rugix-bundler` fails if the output file has no directory, use `./app.rugixb`.
+- The version and checksums of Rugix are in `rugix-binaries.inc`, `klex.conf` and `sdk/Containerfile`.
 - Dev and prod builds replace each other in the deploy directory, `klex build` copies them out.
 - The image has no `timeout`, `netstat` or `chrt`, `dd` has no `conv=`, and BusyBox `head` and `tail` need `-n`.
 - Changing the CPUs of the podman machine invalidates the parse cache, the next build can

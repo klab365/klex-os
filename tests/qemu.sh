@@ -57,7 +57,7 @@ received() { # text, waits until the server got it
 trap 'stop_qemu; stop_receiver' EXIT
 
 step "Keys"
-for ca in platform other; do
+for ca in platform other apps; do
   [ ! -f "$Q/$ca.crt" ] || continue
   openssl ecparam -name prime256v1 -genkey -noout -out "$Q/$ca-ca.key"
   openssl req -x509 -new -sha256 -key "$Q/$ca-ca.key" -out "$Q/$ca-ca.crt" -days 3650 -subj "/CN=klex test $ca CA"
@@ -92,6 +92,7 @@ local_conf_header:
   zz-test: |
     KLEX_PRODUCT_VERSION:forcevariable = "$v"
     KLEX_UPDATE_CERT = "/repo/$Q/platform-ca.crt"
+    KLEX_APP_CERT = "/repo/$Q/apps-ca.crt"
     KLEX_BOOT_KEY = "/repo/$Q/boot.pem"
     KLEX_PUB_KEY:forcevariable = "$(cat "$Q/ssh.pub")"
     KLEX_TELEMETRY_URL = "https://telemetry.klex.test:$OTLP_PORT"
@@ -110,6 +111,33 @@ rm -f "$Q"/*-signed.rugixb "$Q/other.rugixb"
 volume sh -euc 'b=$(find /v/build/tmp/work/*/rugix-bundler-native /v/build/tmp/sysroots-components -name rugix-bundler -type f | head -n 1)
   for v in 0.1.0 0.2.0; do "$b" signatures sign /q/$v.rugixb /q/platform.crt /q/platform.key /q/$v-signed.rugixb; done
   "$b" signatures sign /q/0.2.0.rugixb /q/other.crt /q/other.key /q/other.rugixb'
+# Like an app developer: no Yocto, only Go from mise
+for v in 1 2 broken; do
+  mkdir -p "$Q/app-$v"
+  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -C tests/apps/hello-go -buildvcs=false -ldflags "-X main.version=$v" -o "$PWD/$Q/app-$v/hello-go" .
+  cp tests/apps/hello-go/hello-go.service "$Q/app-$v/"
+done
+mkdir -p "$Q/app-rust"
+(cd tests/apps/hello-rust && cargo build -q --release --locked)
+cp tests/apps/hello-rust/hello-rust.service tests/apps/hello-rust/target/aarch64-unknown-linux-musl/release/hello-rust "$Q/app-rust/"
+mkdir -p "$Q/app-cpp"
+podman build -q --platform linux/arm64 -t klex-test-cpp tests/apps/hello-cpp >/dev/null
+podman run --rm --platform linux/arm64 --network none --security-opt label=disable -v "$PWD/$Q/app-cpp:/out" klex-test-cpp
+cp tests/apps/hello-cpp/hello-cpp.service "$Q/app-cpp/"
+rm -f "$Q"/app-*.rugixb
+podman build -q -t klex-sdk:test -f sdk/Containerfile sdk >/dev/null
+podman run --rm --network none --security-opt label=disable -v "$PWD/$Q:/src" klex-sdk:test sh -euc '
+  for v in 1 2 broken; do
+    rugix-bundler apps pack binary --app hello-go --service app-$v/hello-go.service app-$v/hello-go ./app-$v-unsigned.rugixb
+    rugix-bundler signatures sign ./app-$v-unsigned.rugixb apps.crt apps.key ./app-$v.rugixb
+  done
+  for v in rust cpp; do
+    rugix-bundler apps pack binary --app hello-$v --service app-$v/hello-$v.service app-$v/hello-$v ./app-$v-unsigned.rugixb
+    rugix-bundler signatures sign ./app-$v-unsigned.rugixb apps.crt apps.key ./app-$v.rugixb
+  done
+  rugix-bundler signatures sign ./app-1-unsigned.rugixb other.crt other.key ./app-other.rugixb
+  rugix-bundler signatures sign ./app-1-unsigned.rugixb platform.crt platform.key ./app-platform.rugixb
+  rugix-bundler signatures sign ./0.2.0.rugixb apps.crt apps.key ./apps.rugixb'
 # The tools of the build need their original path
 podman run --rm --user root --security-opt label=disable -v "$KLEX_VOL_WORK:/yocto:ro" -v "$PWD:/repo" --entrypoint bash "$KAS_CONTAINER_IMAGE" -euc '
   work=$(ls -d /yocto/build/tmp/work/klex_qemuarm64*/example-image/1.0)
@@ -221,6 +249,28 @@ check "no open port" "" "$(dev "awk 'FNR > 1 && \$4 == \"0A\" { print \$2 }' /pr
 # From here on, the server is not reachable. All updates below have to work without it.
 stop_receiver
 
+step "Apps"
+app() { dev 'rugix-ctrl apps install --root-cert /etc/rugix/app-root.crt -' < "$Q/app-$1.rugixb" > "$Q/app.log" 2>&1 && echo installed || echo rejected; }
+app_state() { dev 'systemctl is-active rugix-app-hello-go; cat /run/rugix/state/apps/hello-go/data/version' 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
+check "app without signature" rejected "$(app 1-unsigned)"
+check "app signed with another key" rejected "$(app other)"
+check "app signed with the key for updates" rejected "$(app platform)"
+check "nothing was installed" "" "$(dev 'ls /run/rugix/state/apps 2>/dev/null' || true)"
+check "signed app" installed "$(app 1)"
+check "app runs" "active 1" "$(app_state)"
+check "app update" installed "$(app 2)"
+check "new version runs" "active 2" "$(app_state)"
+check "app update that does not start" rejected "$(app broken)"
+check "old version runs again" "active 2" "$(app_state)"
+check "logs of the app" ok "$(dev 'rugix-ctrl apps logs hello-go' | grep -c 'hello from version 2' >/dev/null && echo ok)"
+check "second app, in Rust" installed "$(app rust)"
+check "third app, in C++ with libraries of the system" installed "$(app cpp)"
+b=$(boot_id); dev 'systemctl reboot' || true; wait_reboot "$b"; sleep 10
+check "app runs after a restart" "active 2" "$(app_state)"
+check "second app, too" active "$(dev 'systemctl is-active rugix-app-hello-rust')"
+check "third app answers over TCP with data from D-Bus" ok "$(dev 'printf "GET / HTTP/1.0\r\n\r\n" | nc 127.0.0.1 8080' | grep -c 'rugix-app-hello-rust.service active' >/dev/null && echo ok)"
+check "no failed units" "" "$(dev 'systemctl --failed --plain --no-legend')"
+
 step "Rejected updates"
 reject() { # title file
   if install "$2" yes; then r=installed; else r=rejected; fi
@@ -228,6 +278,8 @@ reject() { # title file
 }
 reject "bundle without signature" 0.2.0.rugixb
 reject "bundle signed with another key" other.rugixb
+reject "bundle signed with the key for apps" apps.rugixb
+check "reason" ok "$(grep -q 'verification failed' "$Q/install.log" && echo ok)"
 
 step "Restart without confirmation"
 b=$(boot_id); install 0.2.0-signed.rugixb yes || true; wait_reboot "$b"
@@ -242,6 +294,7 @@ check "confirmed automatically" bb "$(groups)"
 check "sending does not disturb the confirmation" active "$(dev 'systemctl is-active klex-telemetry' || true)"
 check "same identity after the update" "$id1" "$(identity)"
 check "data is kept" x "$(dev cat /data/kept)"
+check "app runs after the update of the system" "active 2" "$(app_state)"
 check "secrets are kept" other "$(dev cat /data/klex/secrets/test-secret)"
 
 step "Older version"

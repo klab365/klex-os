@@ -1,0 +1,11 @@
+[Unit]
+Description=klex-os test app in Rust
+
+[Service]
+Type=notify
+Environment=DATA_DIR=${DATA_DIR}
+ExecStart=${GENERATION_DIR}/hello-rust
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

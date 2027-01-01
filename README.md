@@ -18,8 +18,8 @@ Diagrams: [docs/architecture.md](docs/architecture.md)
 **Status:** everything below is tested on QEMU arm64. On a Raspberry Pi 4, start,
 signatures and updates are tested with dev and prod images, the fallback after all kinds of
 faults with dev, power loss with prod. The
-image for the Raspberry Pi 5 is only built. The use from a separate product repo with the
-private klex-os repo and container apps are the next steps.
+image for the Raspberry Pi 5 is only built. The use from a separate product repo
+and container apps are the next steps.
 
 - [Quick start](#quick-start)
 - [The klex command](#the-klex-command)
@@ -223,8 +223,8 @@ IMAGE_INSTALL += "jq"
 
 `examples/qemuarm` is a complete example inside of this repo.
 
-> This was tested with a local copy of klex-os. klex-os is a private repo, the container
-> needs access to it. This and a simple way to run `klex` in a product repo are still open.
+> This was tested with a local copy of klex-os, not with the `url` yet. A simple way to run `klex` in
+> a product repo is still open.
 
 ### Settings
 
@@ -240,6 +240,8 @@ The build stops at once if something required is missing, and lists all mistakes
 | `KLEX_SYSTEM_SIZE`     | `1GiB`     | size of a system slot. Cannot be changed on delivered devices    |
 | `KLEX_LOG_SIZE`        | `64M`      | maximum size of the journal                                      |
 | `KLEX_TELEMETRY_URL`   | empty      | server for logs and metrics, see [Logs and metrics](#logs-and-metrics) |
+| `KLEX_APP_RUNTIMES`    | empty      | `binary`: apps with their own updates, see [Apps](#apps)         |
+| `KLEX_APP_CERT`        | empty      | certificate for apps, separate from updates of the system        |
 
 From the environment or `.env`. The keys never belong into the kas file:
 
@@ -258,10 +260,50 @@ From the environment or `.env`. The keys never belong into the kas file:
 | ------------------------ | ------------------------------------------------------------------------------- |
 | more packages            | `IMAGE_INSTALL` in the image recipe                                             |
 | secret of a device       | file in `/data/klex/secrets`, see [Secrets](#secrets)                           |
+| app with its own updates | `KLEX_APP_RUNTIMES`, see [Apps](#apps)                                         |
 | open a port              | file in `/etc/klex/firewall.d`, e.g. `tcp dport 443 accept`                     |
 | keep more data           | file in `/etc/rugix/state`, see `klex.toml` of `klex-rugix-conf`                |
 | Wi-Fi, Bluetooth, ...    | `DISTRO_FEATURES:append = " wifi"` and the packages, they are off by default    |
 | bundled software in SBOM | `CYCLONEDX_EXTRA_BOM_FILES` in the recipe                                       |
+
+### Apps
+
+Apps are installed and updated without an update of the system, and their developers need neither
+Yocto nor kas. `rugix-ctrl apps` does this on the device. The product allows it:
+
+```yaml
+local_conf_header:
+  apps: |
+    KLEX_APP_RUNTIMES = "binary"
+```
+
+`binary` is one program that runs as systemd service. Containers (`docker`) are planned. The program
+should be static, e.g. Go with `CGO_ENABLED=0` or Rust with musl. Otherwise it depends on the
+libraries of the system, and glibc must not be older than the one it was built with.
+
+App developers pack and sign with the container image [klex-sdk](sdk/README.md), which also
+describes the keys. Examples: `tests/apps/hello-go` (Go), `hello-rust` and
+`hello-cpp` (D-Bus and TCP, with `libsystemd` of the system). On the device:
+
+```bash
+ssh root@<device> rugix-ctrl apps install --root-cert /etc/rugix/app-root.crt - < hello-go.rugixb
+ssh root@<device> rugix-ctrl apps logs hello-go
+```
+
+- Use `Type=notify` in the service. An app update is only undone if the start of the service fails.
+  With `Type=simple`, a program that crashes right after its start counts as started.
+- The product decides whose apps are accepted: `KLEX_APP_CERT` is the CA certificate for apps, for
+  example `KLEX_APP_CERT := "${LAYERDIR}/files/app-ca.crt"` in the `layer.conf` of the product. The
+  app team can own this CA. It cannot sign updates of the system with it. Several teams can each get
+  their own signer certificate from it. Without `KLEX_APP_CERT`, apps are signed with the key for updates.
+- `--root-cert` is only needed with `KLEX_APP_CERT`. Without the option, `rugix-ctrl` expects the key for
+  updates and rejects the app.
+- A changed `KLEX_APP_CERT` needs an update of the system.
+- An app cannot open a port to the network, the firewall is part of the system. The product opens it, see
+  [Extend the system](#extend-the-system).
+- With `DynamicUser=yes`, an app cannot use D-Bus yet, the connection is closed. Use a fixed user.
+- Data belongs into `${DATA_DIR}`, it is kept in updates.
+- A failed app also undoes an update of the system that is not confirmed yet.
 
 ## How a device works
 
@@ -376,6 +418,8 @@ Limits:
 - `/data` is not encrypted, on purpose: the base stays simple. Planned as option for boards with a
   TPM: Rugix can encrypt it with a key in the TPM (`luks2-tpm2`). A key in a file on the same disk
   would not protect anything.
+- Apps run as root if their service does not set another user. `KLEX_APP_CERT` separates the keys, it does
+  not isolate a malicious app. Without it, whoever can sign apps can also sign updates.
 - Root can select the other slot, which may contain the previous version.
 - Outgoing connections are not restricted.
 - With `KLEX_TELEMETRY_URL`, the complete journal leaves the device. Software must not log secrets.
@@ -463,3 +507,8 @@ One branch per Yocto LTS release, `wrynose` is the default branch.
 It overwrites the slots of the device.
 
 `test:qemu` uses its own keys in `build/qemu`. Other tasks: `mise tasks`.
+
+## License
+
+[MIT](LICENSE). Patches (`*.patch`) have the license of the software they change. Images built with
+klex-os contain software with other licenses, see the SBOM.

@@ -46,8 +46,8 @@ def klex_product_errors(d):
         if not re.fullmatch(r"(ssh-(ed25519|rsa)|ecdsa-sha2-\S+|sk-\S+) AAAA[A-Za-z0-9+/]+=*( [^\n]*)?", key):
             errors.append("KLEX_PUB_KEY is not a public SSH key (expected: ssh-ed25519 AAAA... comment)")
 
-    import klex.telemetry
-    return errors + klex.telemetry.config_errors(d)
+    import klex.apps, klex.telemetry
+    return errors + klex.telemetry.config_errors(d) + klex.apps.config_errors(d)
 
 python klex_config_check() {
     import klex.bsp

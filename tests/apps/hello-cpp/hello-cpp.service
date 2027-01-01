@@ -1,0 +1,15 @@
+[Unit]
+Description=klex-os test app in C++ with D-Bus and TCP
+
+[Service]
+Type=notify
+ExecStart=${GENERATION_DIR}/hello-cpp
+Restart=on-failure
+# Not as root. This app stores nothing, so it does not need ${DATA_DIR}. DynamicUser=yes
+# would be better, but D-Bus closes the connection of such users on klex-os.
+User=nobody
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+
+[Install]
+WantedBy=multi-user.target
