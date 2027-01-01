@@ -18,8 +18,8 @@ Diagrams: [docs/architecture.md](docs/architecture.md)
 **Status:** everything below is tested on QEMU arm64. On a Raspberry Pi 4, start,
 signatures and updates are tested with dev and prod images, the fallback after all kinds of
 faults with dev, power loss with prod. The
-image for the Raspberry Pi 5 is only built. The use from a separate product repo with the
-private klex-os repo and container apps are the next steps.
+image for the Raspberry Pi 5 is only built. The use from a separate product repo
+and container apps are the next steps.
 
 - [Quick start](#quick-start)
 - [The klex command](#the-klex-command)
@@ -223,8 +223,8 @@ IMAGE_INSTALL += "jq"
 
 `examples/qemuarm` is a complete example inside of this repo.
 
-> This was tested with a local copy of klex-os. klex-os is a private repo, the container
-> needs access to it. This and a simple way to run `klex` in a product repo are still open.
+> This was tested with a local copy of klex-os, not with the `url` yet. A simple way to run `klex` in
+> a product repo is still open.
 
 ### Settings
 
