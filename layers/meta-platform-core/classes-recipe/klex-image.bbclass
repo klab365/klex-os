@@ -15,7 +15,6 @@ IMAGE_FEATURES += "ssh-server-dropbear"
 
 CORE_IMAGE_EXTRA_INSTALL += "klex-board klex-hardening klex-hostname klex-rugix-conf klex-secrets klex-ssh-keys os-release tzdata-core"
 CORE_IMAGE_EXTRA_INSTALL += "${@'klex-telemetry' if d.getVar('KLEX_TELEMETRY_URL') else ''}"
-CORE_IMAGE_EXTRA_INSTALL += "${@'klex-apps' if d.getVar('KLEX_APP_RUNTIMES').split() else ''}"
 
 # The kernel is in the signed boot image, not in the rootfs
 PACKAGE_EXCLUDE += "kernel-image-*"
