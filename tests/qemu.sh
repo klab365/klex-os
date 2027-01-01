@@ -118,14 +118,15 @@ for v in 1 2 broken; do
   cp tests/apps/hello/hello.service "$Q/app-$v/"
 done
 rm -f "$Q"/app-*.rugixb
-volume sh -euc 'b=$(find /v/build/tmp/work/*/rugix-bundler-native /v/build/tmp/sysroots-components -name rugix-bundler -type f | head -n 1)
+podman build -q -t klex-sdk:test -f sdk/Containerfile sdk >/dev/null
+podman run --rm --network none --security-opt label=disable -v "$PWD/$Q:/src" klex-sdk:test sh -euc '
   for v in 1 2 broken; do
-    "$b" apps pack binary --app hello --service /q/app-$v/hello.service /q/app-$v/hello /q/app-$v-unsigned.rugixb
-    "$b" signatures sign /q/app-$v-unsigned.rugixb /q/apps.crt /q/apps.key /q/app-$v.rugixb
+    rugix-bundler apps pack binary --app hello --service app-$v/hello.service app-$v/hello ./app-$v-unsigned.rugixb
+    rugix-bundler signatures sign ./app-$v-unsigned.rugixb apps.crt apps.key ./app-$v.rugixb
   done
-  "$b" signatures sign /q/app-1-unsigned.rugixb /q/other.crt /q/other.key /q/app-other.rugixb
-  "$b" signatures sign /q/app-1-unsigned.rugixb /q/platform.crt /q/platform.key /q/app-platform.rugixb
-  "$b" signatures sign /q/0.2.0.rugixb /q/apps.crt /q/apps.key /q/apps.rugixb'
+  rugix-bundler signatures sign ./app-1-unsigned.rugixb other.crt other.key ./app-other.rugixb
+  rugix-bundler signatures sign ./app-1-unsigned.rugixb platform.crt platform.key ./app-platform.rugixb
+  rugix-bundler signatures sign ./0.2.0.rugixb apps.crt apps.key ./apps.rugixb'
 # The tools of the build need their original path
 podman run --rm --user root --security-opt label=disable -v "$KLEX_VOL_WORK:/yocto:ro" -v "$PWD:/repo" --entrypoint bash "$KAS_CONTAINER_IMAGE" -euc '
   work=$(ls -d /yocto/build/tmp/work/klex_qemuarm64*/example-image/1.0)

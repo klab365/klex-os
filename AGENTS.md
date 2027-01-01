@@ -55,6 +55,7 @@ mise run clean                                 # delete the work volume, asks fi
 | confirmation, update check, persistent paths | `recipes-core/klex-rugix-conf`                       |
 | logs and metrics to a server  | `recipes-core/klex-telemetry`, `recipes-extended/fluentbit`, `lib/klex/telemetry.py` |
 | apps                          | `lib/klex/apps.py` translates `KLEX_APP_RUNTIMES` to `RUGIX_FEATURES` of `meta-rugix`, `KLEX_APP_CERT` in `recipes-core/klex-rugix-conf`, example in `tests/apps/hello` |
+| image for app developers      | `/sdk`, built by `/.github/workflows/sdk.yml`. `sdk/test.sh` runs the commands of `sdk/README.md` |
 | secrets of a device           | `cli/klexcli/secrets.py`, `recipes-core/klex-secrets`, `secrets_place` in `lib/klex/image.py` |
 | firewall, sysctl, mounts      | `recipes-core/klex-hardening`                                       |
 
@@ -127,6 +128,8 @@ Repo
   to `roots` in `ctrl.toml`, the key for apps could then sign updates of the system.
 - Apps are in `/run/rugix/state/apps`, which stays executable, `/data` is `noexec`. Rugix only undoes
   the update of a binary app if `systemctl start` fails, so apps need `Type=notify`.
+- `rugix-bundler` fails if the output file has no directory, use `./app.rugixb`.
+- The version and checksums of Rugix are in `rugix-binaries.inc`, `klex.conf` and `sdk/Containerfile`.
 - Dev and prod builds replace each other in the deploy directory, `klex build` copies them out.
 - The image has no `timeout`, `netstat` or `chrt`, `dd` has no `conv=`, and BusyBox `head` and `tail` need `-n`.
 - Changing the CPUs of the podman machine invalidates the parse cache, the next build can

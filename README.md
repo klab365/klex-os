@@ -281,13 +281,10 @@ local_conf_header:
 should be static, e.g. Go with `CGO_ENABLED=0` or Rust with musl. Otherwise it depends on the
 libraries of the system, and glibc must not be older than the one it was built with.
 
-`tests/apps/hello` is a complete example. It is packed and signed with `rugix-bundler`, which exists
-for Linux:
+App developers pack and sign with the container image [klex-sdk](sdk/README.md), which also
+describes the keys. `tests/apps/hello` is a complete example. On the device:
 
 ```bash
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o hello .    # also on macOS, go comes with mise
-rugix-bundler apps pack binary --app hello --service hello.service hello hello-unsigned.rugixb
-rugix-bundler signatures sign hello-unsigned.rugixb app-signer.crt app-signer.key hello.rugixb
 ssh root@<device> rugix-ctrl apps install --root-cert /etc/rugix/app-root.crt - < hello.rugixb
 ssh root@<device> rugix-ctrl apps logs hello
 ```

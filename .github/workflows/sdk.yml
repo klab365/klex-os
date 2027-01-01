@@ -1,0 +1,56 @@
+# Builds and tests klex-sdk. Pushes it from wrynose (edge) and from tags sdk-v* (version).
+name: klex-sdk
+
+on:
+  pull_request:
+    paths: [sdk/**, tests/apps/hello/**, .github/workflows/sdk.yml]
+  push:
+    branches: [wrynose]
+    tags: ["sdk-v*"]
+    paths: [sdk/**, tests/apps/hello/**, .github/workflows/sdk.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -t klex-sdk -f sdk/Containerfile sdk
+      - run: ENGINE=docker sdk/test.sh klex-sdk
+
+  push:
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: tag
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then echo "tag=${GITHUB_REF_NAME#sdk-v}"; else echo "tag=edge"; fi >> "$GITHUB_OUTPUT"
+      # Only for the few commands in the Containerfile of the other architecture
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: sdk
+          file: sdk/Containerfile
+          platforms: linux/arm64,linux/amd64
+          push: true
+          tags: ghcr.io/klab365/klex-sdk:${{ steps.tag.outputs.tag }}
