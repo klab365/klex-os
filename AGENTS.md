@@ -54,7 +54,7 @@ mise run clean                                 # delete the work volume, asks fi
 | partitions, Rugix, env config | `recipes-bsp/klex-board`, `files/wic/klex-ab.wks.in`                |
 | confirmation, update check, persistent paths | `recipes-core/klex-rugix-conf`                       |
 | logs and metrics to a server  | `recipes-core/klex-telemetry`, `recipes-extended/fluentbit`, `lib/klex/telemetry.py` |
-| apps                          | `RUGIX_FEATURES` of `meta-rugix`, `KLEX_APP_CERT` in `recipes-core/klex-rugix-conf` and `lib/klex/apps.py`, example in `tests/apps/hello` |
+| apps                          | `lib/klex/apps.py` translates `KLEX_APP_RUNTIMES` to `RUGIX_FEATURES` of `meta-rugix`, `KLEX_APP_CERT` in `recipes-core/klex-rugix-conf`, example in `tests/apps/hello` |
 | secrets of a device           | `cli/klexcli/secrets.py`, `recipes-core/klex-secrets`, `secrets_place` in `lib/klex/image.py` |
 | firewall, sysctl, mounts      | `recipes-core/klex-hardening`                                       |
 
@@ -73,6 +73,7 @@ Base and boards
   them into a board layer.
 - klex-os layers are declared under the repo key `klex-os` without `url`: here it is this
   repo, a product adds the `url`. Never rename the key, never use `path: layers/...`.
+- Settings of a product are always `KLEX_` variables. Names of Rugix or Yocto layers stay inside of the base.
 - Every image uses `inherit klex-image`. Persistent data belongs in `/data`,
   secrets of a device in `/data/klex/secrets`, never in the image or an update.
 - Pin upstream layers to commits in `kas/base.yml`.

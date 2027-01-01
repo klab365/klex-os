@@ -240,7 +240,7 @@ The build stops at once if something required is missing, and lists all mistakes
 | `KLEX_SYSTEM_SIZE`     | `1GiB`     | size of a system slot. Cannot be changed on delivered devices    |
 | `KLEX_LOG_SIZE`        | `64M`      | maximum size of the journal                                      |
 | `KLEX_TELEMETRY_URL`   | empty      | server for logs and metrics, see [Logs and metrics](#logs-and-metrics) |
-| `RUGIX_FEATURES`       | empty      | `apps`: apps with their own updates, see [Apps](#apps)           |
+| `KLEX_APP_RUNTIMES`    | empty      | `binary`: apps with their own updates, see [Apps](#apps)         |
 | `KLEX_APP_CERT`        | empty      | certificate for apps, separate from updates of the system        |
 
 From the environment or `.env`. The keys never belong into the kas file:
@@ -260,7 +260,7 @@ From the environment or `.env`. The keys never belong into the kas file:
 | ------------------------ | ------------------------------------------------------------------------------- |
 | more packages            | `IMAGE_INSTALL` in the image recipe                                             |
 | secret of a device       | file in `/data/klex/secrets`, see [Secrets](#secrets)                           |
-| app with its own updates | `RUGIX_FEATURES`, see [Apps](#apps)                                            |
+| app with its own updates | `KLEX_APP_RUNTIMES`, see [Apps](#apps)                                         |
 | open a port              | file in `/etc/klex/firewall.d`, e.g. `tcp dport 443 accept`                     |
 | keep more data           | file in `/etc/rugix/state`, see `klex.toml` of `klex-rugix-conf`                |
 | Wi-Fi, Bluetooth, ...    | `DISTRO_FEATURES:append = " wifi"` and the packages, they are off by default    |
@@ -274,11 +274,10 @@ Yocto nor kas. `rugix-ctrl apps` does this on the device. The product allows it:
 ```yaml
 local_conf_header:
   apps: |
-    RUGIX_FEATURES = "apps"
+    KLEX_APP_RUNTIMES = "binary"
 ```
 
-This is a feature of `meta-rugix`. So far, only binary apps are tested: one program that runs as
-systemd service. Containers (`apps-docker-compose`) are the next step. The program
+`binary` is one program that runs as systemd service. Containers (`docker`) are planned. The program
 should be static, e.g. Go with `CGO_ENABLED=0` or Rust with musl. Otherwise it depends on the
 libraries of the system, and glibc must not be older than the one it was built with.
 

@@ -272,7 +272,7 @@ def check(d):
     # Settings that work, but are a risk
     prod = d.getVar("KLEX_BUILD_TYPE") == "prod"
     result(bool(d.getVar("KLEX_UPDATE_CERT")), "certificate for updates", d.getVar("KLEX_UPDATE_CERT") or "none", warn=not prod)
-    if (d.getVar("RUGIX_FEATURES") or "").split():
+    if (d.getVar("KLEX_APP_RUNTIMES") or "").split():
         result(bool(d.getVar("KLEX_APP_CERT")), "own certificate for apps",
                d.getVar("KLEX_APP_CERT") or "none, whoever signs apps can sign updates", warn=True)
     features = (d.getVar("IMAGE_FEATURES") or "").split()
