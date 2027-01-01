@@ -1,0 +1,18 @@
+# The first stage installs the packages, the second one only gets the result.
+# Packages without a ready wheel need a compiler: "apt-get install gcc libpq-dev" in the first stage
+# and the library itself (libpq5) in the second one.
+FROM docker.io/library/python:3.14-slim AS build
+RUN python -m venv --without-pip /venv
+COPY requirements.txt /
+RUN pip install --no-cache-dir --target "$(/venv/bin/python -c 'import site; print(site.getsitepackages()[0])')" -r /requirements.txt
+
+# The same image as above, so that Python and libc fit to the packages
+FROM docker.io/library/python:3.14-slim
+COPY --from=build /venv /venv
+COPY main.py /app/
+# As file: podman takes an old image from the cache if only an ENV changes
+ARG VERSION=dev
+RUN echo "$VERSION" > /app/version
+ENV PATH=/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+USER nobody
+CMD ["python", "/app/main.py"]

@@ -138,6 +138,15 @@ podman run --rm --network none --security-opt label=disable -v "$PWD/$Q:/src" kl
   rugix-bundler signatures sign ./app-1-unsigned.rugixb other.crt other.key ./app-other.rugixb
   rugix-bundler signatures sign ./app-1-unsigned.rugixb platform.crt platform.key ./app-platform.rugixb
   rugix-bundler signatures sign ./0.2.0.rugixb apps.crt apps.key ./apps.rugixb'
+# Containers: the own image as file, the others come from the registry
+rm -rf "$Q/compose"; cp -R tests/apps/hello-compose "$Q/compose"
+for v in 1 2 broken; do
+  podman build -q --platform linux/arm64 --build-arg "VERSION=$v" -t klex-test-api tests/apps/hello-compose/api >/dev/null
+  rm -f "$Q/compose/api.tar"; podman save -q --format docker-archive -o "$Q/compose/api.tar" klex-test-api
+  podman run --rm --security-opt label=disable -v "$PWD/$Q:/src" klex-sdk:test sh -euc "cd compose
+    rugix-bundler apps pack docker-compose --app hello-compose --platform linux/arm64 --include web --health-check-timeout 60 docker-compose.yml ./app.rugixb
+    rugix-bundler signatures sign ./app.rugixb ../apps.crt ../apps.key ../app-compose-$v.rugixb"
+done
 # The tools of the build need their original path
 podman run --rm --user root --security-opt label=disable -v "$KLEX_VOL_WORK:/yocto:ro" -v "$PWD:/repo" --entrypoint bash "$KAS_CONTAINER_IMAGE" -euc '
   work=$(ls -d /yocto/build/tmp/work/klex_qemuarm64*/example-image/1.0)
@@ -178,6 +187,7 @@ while time.time() < end:
 PY
 wait_reboot none
 check "U-Boot cannot be interrupted" 0 "$(grep -ac '^=> ' "$Q/serial.log" || true)"
+check "Rugix has no errors" 0 "$(grep -ac 'Rugix init failed\|Rugix initialization failed' "$Q/serial.log" || true)"
 check "boot image was verified" ok "$(grep -aq 'sha256,rsa4096:klex-boot+ OK' "$Q/serial.log" && echo ok)"
 check "version" 0.1.0 "$(version)"
 check "active and confirmed slot" aa "$(groups)"
@@ -271,6 +281,37 @@ check "second app, too" active "$(dev 'systemctl is-active rugix-app-hello-rust'
 check "third app answers over TCP with data from D-Bus" ok "$(dev 'printf "GET / HTTP/1.0\r\n\r\n" | nc 127.0.0.1 8080' | grep -c 'rugix-app-hello-rust.service active' >/dev/null && echo ok)"
 check "no failed units" "" "$(dev 'systemctl --failed --plain --no-legend')"
 
+step "Container app"
+visit() { # waits until the stack answers from outside of the device
+  local text
+  for _ in $(seq 60); do
+    text=$(curl -s -m 5 "http://127.0.0.1:$((PORT + 3))/" || true)
+    case $text in hello*) echo "$text"; return;; esac
+    sleep 2
+  done
+  echo "no answer: $text"
+}
+check "nginx, Python and Postgres" installed "$(app compose-1)"
+check "answer from outside" "hello from Python, version 1, visit 1" "$(visit)"
+check "data is on the disk" /dev/vda6 "$(dev 'df /run/rugix/state/docker | tail -n 1 | cut -d" " -f1')"
+check "seccomp is active" ok "$(dev 'docker info -f "{{.SecurityOptions}}"' | grep -c 'name=seccomp' >/dev/null && echo ok)"
+dev 'rugix-ctrl apps stop hello-cpp; docker network create probe
+  docker run -d --name probe --network probe -p 8080:80 --entrypoint sh "$(docker inspect -f "{{.Config.Image}}" hello-compose-web-1)" \
+    -c "echo probe > /usr/share/nginx/html/index.html; exec nginx -g \"daemon off;\""; sleep 3' >/dev/null 2>&1 || true
+check "other container works" probe "$(dev 'printf "GET / HTTP/1.0\r\n\r\n" | nc 127.0.0.1 8080' | tail -n 1)"
+check "its port is closed from outside" "" "$(curl -s -m 5 "http://127.0.0.1:$((PORT + 1))/" || true)"
+check "networks of containers are separated" blocked "$(dev 'ip=$(docker inspect -f "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}" hello-compose-web-1)
+  docker exec probe wget -T 5 -qO- "http://$ip/" 2>/dev/null || echo blocked')"
+dev 'docker rm -f probe; docker network rm probe; rugix-ctrl apps start hello-cpp' >/dev/null 2>&1 || true
+check "update" installed "$(app compose-2)"
+check "data is kept" "hello from Python, version 2, visit 2" "$(visit)"
+check "update that does not get healthy" rejected "$(app compose-broken)"
+check "old version runs again" "hello from Python, version 2, visit 3" "$(visit)"
+b=$(boot_id); dev 'systemctl reboot' || true; wait_reboot "$b"
+check "runs after a restart" "hello from Python, version 2, visit 4" "$(visit)"
+check "no failed units" "" "$(dev 'systemctl --failed --plain --no-legend')"
+dev 'df -m /run/rugix/state | tail -n 1'
+
 step "Rejected updates"
 reject() { # title file
   if install "$2" yes; then r=installed; else r=rejected; fi
@@ -295,6 +336,7 @@ check "sending does not disturb the confirmation" active "$(dev 'systemctl is-ac
 check "same identity after the update" "$id1" "$(identity)"
 check "data is kept" x "$(dev cat /data/kept)"
 check "app runs after the update of the system" "active 2" "$(app_state)"
+check "container app, too" "hello from Python, version 2, visit 5" "$(visit)"
 check "secrets are kept" other "$(dev cat /data/klex/secrets/test-secret)"
 
 step "Older version"
@@ -355,6 +397,7 @@ dev 'rugix-ctrl update install /data/update.rugixb' >/dev/null 2>&1 &
 sleep 0.7; kill -9 "$qemu_pid"; wait "$qemu_pid" 2>/dev/null || true; start_qemu; wait_reboot none
 check "confirmed slot still runs" bb "$(groups)"
 check "data is kept" x "$(dev cat /data/kept)"
+check "container app survives the power loss" "hello from Python, version 2, visit 6" "$(visit)"
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails checks FAILED"; exit 1; fi

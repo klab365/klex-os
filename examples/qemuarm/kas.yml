@@ -4,6 +4,7 @@ header:
   version: 14
   includes:
     - kas/base.yml
+    - kas/apps-docker.yml
     - kas/bsp/qemuarm64.yml
 
 repos:
@@ -19,4 +20,4 @@ local_conf_header:
     KLEX_PRODUCT_ID = "example-qemuarm"
     KLEX_PRODUCT_NAME = "QEMU Example"
     KLEX_PRODUCT_VERSION = "0.1.0"
-    KLEX_APP_RUNTIMES = "binary"
+    KLEX_APP_RUNTIMES = "binary docker"

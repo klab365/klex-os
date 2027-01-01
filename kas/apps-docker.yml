@@ -1,0 +1,9 @@
+# Needed for KLEX_APP_RUNTIMES = "docker": the layer with Docker. Include it after kas/base.yml.
+header:
+  version: 14
+
+repos:
+  meta-virtualization:
+    url: https://git.yoctoproject.org/meta-virtualization
+    branch: wrynose
+    commit: 1ee467f53b170aa6a86283942c31885af15c3bb6

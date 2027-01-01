@@ -240,7 +240,7 @@ The build stops at once if something required is missing, and lists all mistakes
 | `KLEX_SYSTEM_SIZE`     | `1GiB`     | size of a system slot. Cannot be changed on delivered devices    |
 | `KLEX_LOG_SIZE`        | `64M`      | maximum size of the journal                                      |
 | `KLEX_TELEMETRY_URL`   | empty      | server for logs and metrics, see [Logs and metrics](#logs-and-metrics) |
-| `KLEX_APP_RUNTIMES`    | empty      | `binary`: apps with their own updates, see [Apps](#apps)         |
+| `KLEX_APP_RUNTIMES`    | empty      | apps with their own updates: `binary`, `docker`, see [Apps](#apps) |
 | `KLEX_APP_CERT`        | empty      | certificate for apps, separate from updates of the system        |
 
 From the environment or `.env`. The keys never belong into the kas file:
@@ -262,7 +262,7 @@ From the environment or `.env`. The keys never belong into the kas file:
 | secret of a device       | file in `/data/klex/secrets`, see [Secrets](#secrets)                           |
 | app with its own updates | `KLEX_APP_RUNTIMES`, see [Apps](#apps)                                         |
 | open a port              | file in `/etc/klex/firewall.d`, e.g. `tcp dport 443 accept`                     |
-| keep more data           | file in `/etc/rugix/state`, see `klex.toml` of `klex-rugix-conf`                |
+| keep more data           | use `/data`, or a file in `/etc/rugix/state`, see `klex.toml` of `klex-rugix-conf` |
 | Wi-Fi, Bluetooth, ...    | `DISTRO_FEATURES:append = " wifi"` and the packages, they are off by default    |
 | bundled software in SBOM | `CYCLONEDX_EXTRA_BOM_FILES` in the recipe                                       |
 
@@ -274,16 +274,20 @@ Yocto nor kas. `rugix-ctrl apps` does this on the device. The product allows it:
 ```yaml
 local_conf_header:
   apps: |
-    KLEX_APP_RUNTIMES = "binary"
+    KLEX_APP_RUNTIMES = "binary"      # or "binary docker"
 ```
 
-`binary` is one program that runs as systemd service. Containers (`docker`) are planned. The program
-should be static, e.g. Go with `CGO_ENABLED=0` or Rust with musl. Otherwise it depends on the
+| Runtime  | For | In the system |
+| -------- | --- | ------------- |
+| `binary` | one program that runs as systemd service | almost nothing |
+| `docker` | containers with a `docker-compose.yml` | Docker, about 290 MB. Also include `kas/apps-docker.yml` |
+
+A `binary` should be static, e.g. Go with `CGO_ENABLED=0` or Rust with musl. Otherwise it depends on the
 libraries of the system, and glibc must not be older than the one it was built with.
 
 App developers pack and sign with the container image [klex-sdk](sdk/README.md), which also
 describes the keys. Examples: `tests/apps/hello-go` (Go), `hello-rust` and
-`hello-cpp` (D-Bus and TCP, with `libsystemd` of the system). On the device:
+`hello-cpp` (D-Bus and TCP, with `libsystemd` of the system), `hello-compose` (nginx, Python and Postgres). On the device:
 
 ```bash
 ssh root@<device> rugix-ctrl apps install --root-cert /etc/rugix/app-root.crt - < hello-go.rugixb
@@ -303,7 +307,13 @@ ssh root@<device> rugix-ctrl apps logs hello-go
   [Extend the system](#extend-the-system).
 - With `DynamicUser=yes`, an app cannot use D-Bus yet, the connection is closed. Use a fixed user.
 - Data belongs into `${DATA_DIR}`, it is kept in updates.
-- A failed app also undoes an update of the system that is not confirmed yet.
+- Containers: Docker does not change the firewall. A published port is closed from outside until the product
+  opens it with a file in `/etc/klex/firewall.d`, see `example-firewall`. Programs in containers see the
+  address of the device instead of the one of the client.
+- Containers: plan the space on `/data`. `tests/apps/hello-compose` with nginx, Python and Postgres has a bundle
+  of 155 MB and needs about 750 MB, for a short time more while it is updated.
+- Containers that are not healthy do not undo an update of the system, only a failed Docker does.
+- A failed app of the kind `binary` also undoes an update of the system that is not confirmed yet.
 
 ## How a device works
 
@@ -420,6 +430,8 @@ Limits:
   would not protect anything.
 - Apps run as root if their service does not set another user. `KLEX_APP_CERT` separates the keys, it does
   not isolate a malicious app. Without it, whoever can sign apps can also sign updates.
+- Software in container apps is not part of the SBOM of the system.
+- `docker` is only tested in QEMU, not on the Raspberry Pi.
 - Root can select the other slot, which may contain the previous version.
 - Outgoing connections are not restricted.
 - With `KLEX_TELEMETRY_URL`, the complete journal leaves the device. Software must not log secrets.

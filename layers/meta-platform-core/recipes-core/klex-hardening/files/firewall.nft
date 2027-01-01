@@ -24,5 +24,9 @@ table inet klex {
 
     chain forward {
         type filter hook forward priority filter; policy drop;
+
+        include "/etc/klex/forward.d/*.nft"
     }
 }
+
+include "/etc/klex/tables.d/*.nft"

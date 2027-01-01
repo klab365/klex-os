@@ -1,0 +1,6 @@
+# Containers may open connections to the outside and get the answers. Nobody gets in this way and
+# networks of containers do not reach each other. Published ports are served by docker-proxy, a
+# normal program of the system: they are closed until a file in firewall.d opens them.
+ct state established,related accept
+ct state invalid drop
+iifname "br-*" oifname != "br-*" accept

@@ -22,4 +22,11 @@ if klex-sdk rugix-bundler signatures verify hello-go-unsigned.rugixb app-ca.crt 
   echo "FAIL  a bundle without signature is valid" >&2; exit 1
 fi
 [ "$(ls -l "$dir/app-signer.key" | cut -c1-10)" = "-rw-------" ] || { echo "FAIL  others can read the key" >&2; exit 1; }
+cat > "$dir/docker-compose.yml" <<'YML'
+services:
+  web:
+    image: docker.io/library/busybox:1.37
+YML
+klex-sdk rugix-bundler apps pack docker-compose --app web --platform linux/arm64 docker-compose.yml ./web.rugixb >/dev/null 2>&1
+[ -s "$dir/web.rugixb" ] || { echo "FAIL  container app" >&2; exit 1; }
 echo "PASS  keys, pack, sign and verify"

@@ -1,0 +1,7 @@
+# The addresses are default-address-pools in /etc/docker/daemon.json
+table ip klex-docker {
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        ip saddr 172.30.0.0/16 oifname != "br-*" masquerade
+    }
+}

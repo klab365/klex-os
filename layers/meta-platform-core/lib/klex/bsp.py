@@ -197,6 +197,12 @@ def check_kernel(d):
         hardening.remove("STRICT_DEVMEM")
     required.update({o: "hardening" for o in hardening})
     required.update({o: "firewall" for o in ("NF_TABLES", "NF_TABLES_INET", "NF_CONNTRACK", "NFT_CT", "NFT_LIMIT")})
+    if "docker" in (d.getVar("KLEX_APP_RUNTIMES") or "").split():
+        required.update({o: "containers" for o in (
+            "NAMESPACES", "PID_NS", "NET_NS", "MEMCG", "CGROUP_PIDS", "CFS_BANDWIDTH", "CPUSETS", "CGROUP_DEVICE", "CGROUP_BPF",
+            "SECCOMP_FILTER", "POSIX_MQUEUE", "OVERLAY_FS", "VETH", "BRIDGE", "NF_NAT", "NFT_NAT", "NFT_MASQ")})
+        # Would send the traffic inside of a container network through the firewall, which drops it
+        forbidden = forbidden + ["BRIDGE_NETFILTER"]
     drivers = {"vd": "VIRTIO_BLK", "mmcblk": "MMC_BLOCK", "sd": "BLK_DEV_SD", "nvme": "BLK_DEV_NVME"}
     disk = d.getVar("KLEX_BSP_DISK")
     for prefix, option in drivers.items():
@@ -217,7 +223,7 @@ def check_kernel(d):
         fail(d, "kernel", ["CONFIG_%s=y is missing, needed for: %s%s"
                            % (o, why, " (is a module)" if config.get(o) == "m" else "")
                            for o, why in required.items() if config.get(o) != "y"])
-        fail(d, "kernel", ["CONFIG_%s must be off in prod builds" % o for o in forbidden if config.get(o)])
+        fail(d, "kernel", ["CONFIG_%s must be off" % o for o in forbidden if config.get(o)])
         drivers = [o for o, v in config.items() if v == "y" and o != "SOFT_WATCHDOG"
                    and re.search(r"(_WDT|_WATCHDOG)$", o)]
         if d.getVar("KLEX_BSP_WATCHDOG") != "none" and not drivers:

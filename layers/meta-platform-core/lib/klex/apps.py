@@ -2,10 +2,9 @@
 import os
 
 # Runtime -> RUGIX_FEATURES of meta-rugix, which does the work. Products only know KLEX_ names.
-RUNTIMES = {"binary": "apps"}
+RUNTIMES = {"binary": "apps", "docker": "apps-docker-compose"}
 # Known names with the reason why they are refused
 REFUSED = {
-    "docker": "it is planned, but not tested yet",
     "podman": "rugix-ctrl always calls docker",
 }
 
@@ -21,7 +20,14 @@ def rugix_features(d):
 def config_errors(d):
     return ['KLEX_APP_RUNTIMES: "%s" is not possible: %s. Supported: %s'
             % (r, REFUSED.get(r, "unknown, several are separated by spaces"), ", ".join(RUNTIMES))
-            for r in runtimes(d) if r not in RUNTIMES] + cert_errors(d)
+            for r in runtimes(d) if r not in RUNTIMES] + layer_errors(d) + cert_errors(d)
+
+
+def layer_errors(d):
+    if "docker" in runtimes(d) and "virtualization-layer" not in (d.getVar("BBFILE_COLLECTIONS") or "").split():
+        return ['KLEX_APP_RUNTIMES: "docker" needs the layer meta-virtualization. Add kas/apps-docker.yml of klex-os to '
+                'the includes of your kas file']
+    return []
 
 
 def cert_errors(d):

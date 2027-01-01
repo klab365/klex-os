@@ -1,0 +1,11 @@
+{
+  "bridge": "none",
+  "data-root": "/run/rugix/state/docker",
+  "default-address-pools": [{ "base": "172.30.0.0/16", "size": 24 }],
+  "features": { "containerd-snapshotter": false },
+  "firewall-backend": "nftables",
+  "iptables": false,
+  "ip6tables": false,
+  "log-driver": "journald",
+  "no-new-privileges": true
+}

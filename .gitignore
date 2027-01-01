@@ -20,3 +20,4 @@ tests/apps/hello-go/hello-go
 tests/apps/hello-rust/target/
 tests/apps/hello-cpp/hello-cpp
 *.rugixb
+tests/apps/hello-compose/api.tar

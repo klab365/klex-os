@@ -1,0 +1,6 @@
+version = 3
+# Not in /var/lib: the system is read-only and Yocto puts a volatile overlay over it. Images would be in
+# the RAM and gone after a restart. This is the persistent area of Rugix, the apps are there, too.
+root = "/run/rugix/state/containerd"
+# Only needed for Kubernetes
+disabled_plugins = ["io.containerd.grpc.v1.cri", "io.containerd.cri.v1.images", "io.containerd.cri.v1.runtime"]
