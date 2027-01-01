@@ -120,6 +120,10 @@ done
 mkdir -p "$Q/app-rust"
 (cd tests/apps/hello-rust && cargo build -q --release --locked)
 cp tests/apps/hello-rust/hello-rust.service tests/apps/hello-rust/target/aarch64-unknown-linux-musl/release/hello-rust "$Q/app-rust/"
+mkdir -p "$Q/app-cpp"
+podman build -q --platform linux/arm64 -t klex-test-cpp tests/apps/hello-cpp >/dev/null
+podman run --rm --platform linux/arm64 --network none --security-opt label=disable -v "$PWD/$Q/app-cpp:/out" klex-test-cpp
+cp tests/apps/hello-cpp/hello-cpp.service "$Q/app-cpp/"
 rm -f "$Q"/app-*.rugixb
 podman build -q -t klex-sdk:test -f sdk/Containerfile sdk >/dev/null
 podman run --rm --network none --security-opt label=disable -v "$PWD/$Q:/src" klex-sdk:test sh -euc '
@@ -127,8 +131,10 @@ podman run --rm --network none --security-opt label=disable -v "$PWD/$Q:/src" kl
     rugix-bundler apps pack binary --app hello --service app-$v/hello.service app-$v/hello ./app-$v-unsigned.rugixb
     rugix-bundler signatures sign ./app-$v-unsigned.rugixb apps.crt apps.key ./app-$v.rugixb
   done
-  rugix-bundler apps pack binary --app hello-rust --service app-rust/hello-rust.service app-rust/hello-rust ./app-rust-unsigned.rugixb
-  rugix-bundler signatures sign ./app-rust-unsigned.rugixb apps.crt apps.key ./app-rust.rugixb
+  for v in rust cpp; do
+    rugix-bundler apps pack binary --app hello-$v --service app-$v/hello-$v.service app-$v/hello-$v ./app-$v-unsigned.rugixb
+    rugix-bundler signatures sign ./app-$v-unsigned.rugixb apps.crt apps.key ./app-$v.rugixb
+  done
   rugix-bundler signatures sign ./app-1-unsigned.rugixb other.crt other.key ./app-other.rugixb
   rugix-bundler signatures sign ./app-1-unsigned.rugixb platform.crt platform.key ./app-platform.rugixb
   rugix-bundler signatures sign ./0.2.0.rugixb apps.crt apps.key ./apps.rugixb'
@@ -258,9 +264,11 @@ check "app update that does not start" rejected "$(app broken)"
 check "old version runs again" "active 2" "$(app_state)"
 check "logs of the app" ok "$(dev 'rugix-ctrl apps logs hello' | grep -c 'hello from version 2' >/dev/null && echo ok)"
 check "second app, in Rust" installed "$(app rust)"
+check "third app, in C++ with libraries of the system" installed "$(app cpp)"
 b=$(boot_id); dev 'systemctl reboot' || true; wait_reboot "$b"; sleep 10
 check "app runs after a restart" "active 2" "$(app_state)"
 check "second app, too" active "$(dev 'systemctl is-active rugix-app-hello-rust')"
+check "third app answers over TCP with data from D-Bus" ok "$(dev 'printf "GET / HTTP/1.0\r\n\r\n" | nc 127.0.0.1 8080' | grep -c 'rugix-app-hello-rust.service active' >/dev/null && echo ok)"
 check "no failed units" "" "$(dev 'systemctl --failed --plain --no-legend')"
 
 step "Rejected updates"

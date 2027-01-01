@@ -35,7 +35,7 @@ The certificate of the signer is valid for two years. Devices check it when an a
 
 `hello` is a static program for the device, e.g. built with
 `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o hello .`, and `hello.service` its systemd service.
-Examples in the repo of klex-os: `tests/apps/hello` (Go) and `tests/apps/hello-rust`.
+Examples in the repo of klex-os: `tests/apps/hello` (Go), `hello-rust` and `hello-cpp`.
 
 ```ini
 [Unit]

@@ -1,0 +1,13 @@
+# Builds the program for the device:
+#   podman build --platform linux/arm64 -t hello-cpp .
+#   podman run --rm -v "$PWD:/out" hello-cpp
+# Debian 13 has older versions of glibc and libsystemd than klex-os. Programs that were built
+# with older ones also run with newer ones, but not the other way round.
+FROM docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+RUN apt-get update && apt-get install -y --no-install-recommends g++ libsystemd-dev
+COPY main.cpp /src/
+ARG VERSION=dev
+# libstdc++ is not in every image, so it becomes a part of the program
+RUN g++ -std=c++20 -O2 -Wall -Wextra -Werror -s -static-libstdc++ -static-libgcc \
+      -DVERSION="\"$VERSION\"" /src/main.cpp -o /hello-cpp -lsystemd
+CMD ["cp", "/hello-cpp", "/out/"]

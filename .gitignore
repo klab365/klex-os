@@ -18,4 +18,5 @@ examples/*/keys/
 # Built test apps
 tests/apps/hello/hello
 tests/apps/hello-rust/target/
+tests/apps/hello-cpp/hello-cpp
 *.rugixb

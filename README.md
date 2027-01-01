@@ -282,7 +282,8 @@ should be static, e.g. Go with `CGO_ENABLED=0` or Rust with musl. Otherwise it d
 libraries of the system, and glibc must not be older than the one it was built with.
 
 App developers pack and sign with the container image [klex-sdk](sdk/README.md), which also
-describes the keys. Examples: `tests/apps/hello` (Go) and `tests/apps/hello-rust`. On the device:
+describes the keys. Examples: `tests/apps/hello` (Go), `hello-rust` and
+`hello-cpp` (D-Bus and TCP, with `libsystemd` of the system). On the device:
 
 ```bash
 ssh root@<device> rugix-ctrl apps install --root-cert /etc/rugix/app-root.crt - < hello.rugixb
@@ -298,6 +299,9 @@ ssh root@<device> rugix-ctrl apps logs hello
 - `--root-cert` is only needed with `KLEX_APP_CERT`. Without the option, `rugix-ctrl` expects the key for
   updates and rejects the app.
 - A changed `KLEX_APP_CERT` needs an update of the system.
+- An app cannot open a port to the network, the firewall is part of the system. The product opens it, see
+  [Extend the system](#extend-the-system).
+- With `DynamicUser=yes`, an app cannot use D-Bus yet, the connection is closed. Use a fixed user.
 - Data belongs into `${DATA_DIR}`, it is kept in updates.
 - A failed app also undoes an update of the system that is not confirmed yet.
 
