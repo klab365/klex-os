@@ -239,7 +239,7 @@ check "no open port" "" "$(dev "awk 'FNR > 1 && \$4 == \"0A\" { print \$2 }' /pr
 stop_receiver
 
 step "Apps"
-app() { dev 'klex-app-install -' < "$Q/app-$1.rugixb" > "$Q/app.log" 2>&1 && echo installed || echo rejected; }
+app() { dev 'rugix-ctrl apps install --root-cert /etc/rugix/app-root.crt -' < "$Q/app-$1.rugixb" > "$Q/app.log" 2>&1 && echo installed || echo rejected; }
 app_state() { dev 'systemctl is-active rugix-app-hello; cat /run/rugix/state/apps/hello/data/version' 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
 check "app without signature" rejected "$(app 1-unsigned)"
 check "app signed with another key" rejected "$(app other)"

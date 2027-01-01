@@ -287,7 +287,7 @@ for Linux:
 ```bash
 rugix-bundler apps pack binary --app hello --service hello.service hello hello-unsigned.rugixb
 rugix-bundler signatures sign hello-unsigned.rugixb app-signer.crt app-signer.key hello.rugixb
-ssh root@<device> klex-app-install - < hello.rugixb
+ssh root@<device> rugix-ctrl apps install --root-cert /etc/rugix/app-root.crt - < hello.rugixb
 ssh root@<device> rugix-ctrl apps logs hello
 ```
 
@@ -297,6 +297,8 @@ ssh root@<device> rugix-ctrl apps logs hello
   example `KLEX_APP_CERT := "${LAYERDIR}/files/app-ca.crt"` in the `layer.conf` of the product. The
   app team can own this CA. It cannot sign updates of the system with it. Several teams can each get
   their own signer certificate from it. Without `KLEX_APP_CERT`, apps are signed with the key for updates.
+- `--root-cert` is only needed with `KLEX_APP_CERT`. Without the option, `rugix-ctrl` expects the key for
+  updates and rejects the app.
 - A changed `KLEX_APP_CERT` needs an update of the system.
 - Data belongs into `${DATA_DIR}`, it is kept in updates.
 - A failed app also undoes an update of the system that is not confirmed yet.
