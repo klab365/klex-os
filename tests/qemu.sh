@@ -111,11 +111,10 @@ rm -f "$Q"/*-signed.rugixb "$Q/other.rugixb"
 volume sh -euc 'b=$(find /v/build/tmp/work/*/rugix-bundler-native /v/build/tmp/sysroots-components -name rugix-bundler -type f | head -n 1)
   for v in 0.1.0 0.2.0; do "$b" signatures sign /q/$v.rugixb /q/platform.crt /q/platform.key /q/$v-signed.rugixb; done
   "$b" signatures sign /q/0.2.0.rugixb /q/other.crt /q/other.key /q/other.rugixb'
-# Like an app developer: no Yocto, only a container with Go
+# Like an app developer: no Yocto, only Go from mise
 for v in 1 2 broken; do
   mkdir -p "$Q/app-$v"
-  podman run --rm --user root --security-opt label=disable -e CGO_ENABLED=0 -e GOOS=linux -e GOARCH=arm64 -v "$PWD/tests/apps/hello:/src:ro" -v "$PWD/$Q:/q" -w /src \
-    docker.io/library/golang:1.25 go build -buildvcs=false -ldflags "-X main.version=$v" -o "/q/app-$v/hello" .
+  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -C tests/apps/hello -buildvcs=false -ldflags "-X main.version=$v" -o "$PWD/$Q/app-$v/hello" .
   cp tests/apps/hello/hello.service "$Q/app-$v/"
 done
 rm -f "$Q"/app-*.rugixb

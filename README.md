@@ -286,6 +286,7 @@ libraries of the system, and glibc must not be older than the one it was built w
 for Linux:
 
 ```bash
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o hello .    # also on macOS, go comes with mise
 rugix-bundler apps pack binary --app hello --service hello.service hello hello-unsigned.rugixb
 rugix-bundler signatures sign hello-unsigned.rugixb app-signer.crt app-signer.key hello.rugixb
 ssh root@<device> rugix-ctrl apps install --root-cert /etc/rugix/app-root.crt - < hello.rugixb
