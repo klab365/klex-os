@@ -33,9 +33,9 @@ The certificate of the signer is valid for two years. Devices check it when an a
 
 ## 2. Pack and sign
 
-`hello` is a static program for the device, e.g. built with
-`CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o hello .`, and `hello.service` its systemd service.
-Examples in the repo of klex-os: `tests/apps/hello` (Go), `hello-rust` and `hello-cpp`.
+`hello-go` is a static program for the device, e.g. built with
+`CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o hello-go .`, and `hello-go.service` its systemd service.
+Examples in the repo of klex-os: `tests/apps/hello-go` (Go), `hello-rust` and `hello-cpp`.
 
 ```ini
 [Unit]
@@ -44,7 +44,7 @@ Description=klex-os test app
 [Service]
 Type=notify
 Environment=DATA_DIR=${DATA_DIR}
-ExecStart=${GENERATION_DIR}/hello
+ExecStart=${GENERATION_DIR}/hello-go
 Restart=on-failure
 
 [Install]
@@ -56,21 +56,21 @@ WantedBy=multi-user.target
   the update is undone. With `Type=simple`, a crash right after the start is not noticed.
 
 ```bash
-klex-sdk rugix-bundler apps pack binary --app hello --service hello.service hello ./hello-unsigned.rugixb
-klex-sdk rugix-bundler signatures sign hello-unsigned.rugixb app-signer.crt app-signer.key ./hello.rugixb
-klex-sdk rugix-bundler signatures verify hello.rugixb app-ca.crt
+klex-sdk rugix-bundler apps pack binary --app hello-go --service hello-go.service hello-go ./hello-go-unsigned.rugixb
+klex-sdk rugix-bundler signatures sign hello-go-unsigned.rugixb app-signer.crt app-signer.key ./hello-go.rugixb
+klex-sdk rugix-bundler signatures verify hello-go.rugixb app-ca.crt
 ```
 
-`rugix-bundler` needs a directory in the name of the output, so `./hello.rugixb` instead of `hello.rugixb`.
+`rugix-bundler` needs a directory in the name of the output, so `./hello-go.rugixb` instead of `hello-go.rugixb`.
 
 ## 3. Install
 
 ```bash
-ssh root@<device> rugix-ctrl apps install --root-cert /etc/rugix/app-root.crt - < hello.rugixb
+ssh root@<device> rugix-ctrl apps install --root-cert /etc/rugix/app-root.crt - < hello-go.rugixb
 ```
 
 Without `KLEX_APP_CERT` in the system, leave out `--root-cert`. Other commands on the device:
-`rugix-ctrl apps list`, `info hello`, `logs hello`, `rollback hello` and `remove hello`.
+`rugix-ctrl apps list`, `info hello-go`, `logs hello-go`, `rollback hello-go` and `remove hello-go`.
 
 ## Versions
 

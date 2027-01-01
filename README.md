@@ -282,12 +282,12 @@ should be static, e.g. Go with `CGO_ENABLED=0` or Rust with musl. Otherwise it d
 libraries of the system, and glibc must not be older than the one it was built with.
 
 App developers pack and sign with the container image [klex-sdk](sdk/README.md), which also
-describes the keys. Examples: `tests/apps/hello` (Go), `hello-rust` and
+describes the keys. Examples: `tests/apps/hello-go` (Go), `hello-rust` and
 `hello-cpp` (D-Bus and TCP, with `libsystemd` of the system). On the device:
 
 ```bash
-ssh root@<device> rugix-ctrl apps install --root-cert /etc/rugix/app-root.crt - < hello.rugixb
-ssh root@<device> rugix-ctrl apps logs hello
+ssh root@<device> rugix-ctrl apps install --root-cert /etc/rugix/app-root.crt - < hello-go.rugixb
+ssh root@<device> rugix-ctrl apps logs hello-go
 ```
 
 - Use `Type=notify` in the service. An app update is only undone if the start of the service fails.

@@ -6,9 +6,9 @@ cd "$(dirname "$0")/.."
 image=$1; shift
 dir=$(mktemp -d "$PWD/build/sdk-test.XXXXXX" 2>/dev/null || { mkdir -p build; mktemp -d "$PWD/build/sdk-test.XXXXXX"; })
 trap 'rm -rf "$dir"' EXIT
-cp tests/apps/hello/hello.service "$dir/"
+cp tests/apps/hello-go/hello-go.service "$dir/"
 # The content does not matter for packing
-echo program > "$dir/hello"; chmod 755 "$dir/hello"
+echo program > "$dir/hello-go"; chmod 755 "$dir/hello-go"
 
 user=()
 if [ "${ENGINE:-podman}" = docker ]; then user=(--user "$(id -u):$(id -g)"); fi
@@ -18,7 +18,7 @@ klex-sdk() { "${ENGINE:-podman}" run --rm ${user[@]+"${user[@]}"} ${options[@]+"
 options=("$@")
 eval "$commands"
 
-if klex-sdk rugix-bundler signatures verify hello-unsigned.rugixb app-ca.crt >/dev/null 2>&1; then
+if klex-sdk rugix-bundler signatures verify hello-go-unsigned.rugixb app-ca.crt >/dev/null 2>&1; then
   echo "FAIL  a bundle without signature is valid" >&2; exit 1
 fi
 [ "$(ls -l "$dir/app-signer.key" | cut -c1-10)" = "-rw-------" ] || { echo "FAIL  others can read the key" >&2; exit 1; }

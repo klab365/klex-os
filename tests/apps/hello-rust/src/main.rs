@@ -1,4 +1,4 @@
-//! Test app in Rust, the same as tests/apps/hello in Go.
+//! Test app in Rust, the same as tests/apps/hello-go in Go.
 use std::os::unix::net::UnixDatagram;
 use std::{env, error::Error, fs, path::Path, thread};
 

@@ -3,11 +3,11 @@ name: klex-sdk
 
 on:
   pull_request:
-    paths: [sdk/**, tests/apps/hello/**, .github/workflows/sdk.yml]
+    paths: [sdk/**, tests/apps/hello-go/**, .github/workflows/sdk.yml]
   push:
     branches: [wrynose]
     tags: ["sdk-v*"]
-    paths: [sdk/**, tests/apps/hello/**, .github/workflows/sdk.yml]
+    paths: [sdk/**, tests/apps/hello-go/**, .github/workflows/sdk.yml]
 
 permissions:
   contents: read

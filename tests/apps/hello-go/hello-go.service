@@ -4,7 +4,7 @@ Description=klex-os test app
 [Service]
 Type=notify
 Environment=DATA_DIR=${DATA_DIR}
-ExecStart=${GENERATION_DIR}/hello
+ExecStart=${GENERATION_DIR}/hello-go
 Restart=on-failure
 
 [Install]

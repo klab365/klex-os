@@ -114,8 +114,8 @@ volume sh -euc 'b=$(find /v/build/tmp/work/*/rugix-bundler-native /v/build/tmp/s
 # Like an app developer: no Yocto, only Go from mise
 for v in 1 2 broken; do
   mkdir -p "$Q/app-$v"
-  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -C tests/apps/hello -buildvcs=false -ldflags "-X main.version=$v" -o "$PWD/$Q/app-$v/hello" .
-  cp tests/apps/hello/hello.service "$Q/app-$v/"
+  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -C tests/apps/hello-go -buildvcs=false -ldflags "-X main.version=$v" -o "$PWD/$Q/app-$v/hello-go" .
+  cp tests/apps/hello-go/hello-go.service "$Q/app-$v/"
 done
 mkdir -p "$Q/app-rust"
 (cd tests/apps/hello-rust && cargo build -q --release --locked)
@@ -128,7 +128,7 @@ rm -f "$Q"/app-*.rugixb
 podman build -q -t klex-sdk:test -f sdk/Containerfile sdk >/dev/null
 podman run --rm --network none --security-opt label=disable -v "$PWD/$Q:/src" klex-sdk:test sh -euc '
   for v in 1 2 broken; do
-    rugix-bundler apps pack binary --app hello --service app-$v/hello.service app-$v/hello ./app-$v-unsigned.rugixb
+    rugix-bundler apps pack binary --app hello-go --service app-$v/hello-go.service app-$v/hello-go ./app-$v-unsigned.rugixb
     rugix-bundler signatures sign ./app-$v-unsigned.rugixb apps.crt apps.key ./app-$v.rugixb
   done
   for v in rust cpp; do
@@ -251,7 +251,7 @@ stop_receiver
 
 step "Apps"
 app() { dev 'rugix-ctrl apps install --root-cert /etc/rugix/app-root.crt -' < "$Q/app-$1.rugixb" > "$Q/app.log" 2>&1 && echo installed || echo rejected; }
-app_state() { dev 'systemctl is-active rugix-app-hello; cat /run/rugix/state/apps/hello/data/version' 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
+app_state() { dev 'systemctl is-active rugix-app-hello-go; cat /run/rugix/state/apps/hello-go/data/version' 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
 check "app without signature" rejected "$(app 1-unsigned)"
 check "app signed with another key" rejected "$(app other)"
 check "app signed with the key for updates" rejected "$(app platform)"
@@ -262,7 +262,7 @@ check "app update" installed "$(app 2)"
 check "new version runs" "active 2" "$(app_state)"
 check "app update that does not start" rejected "$(app broken)"
 check "old version runs again" "active 2" "$(app_state)"
-check "logs of the app" ok "$(dev 'rugix-ctrl apps logs hello' | grep -c 'hello from version 2' >/dev/null && echo ok)"
+check "logs of the app" ok "$(dev 'rugix-ctrl apps logs hello-go' | grep -c 'hello from version 2' >/dev/null && echo ok)"
 check "second app, in Rust" installed "$(app rust)"
 check "third app, in C++ with libraries of the system" installed "$(app cpp)"
 b=$(boot_id); dev 'systemctl reboot' || true; wait_reboot "$b"; sleep 10

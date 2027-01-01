@@ -16,7 +16,7 @@ __pycache__/
 examples/*/keys/
 
 # Built test apps
-tests/apps/hello/hello
+tests/apps/hello-go/hello-go
 tests/apps/hello-rust/target/
 tests/apps/hello-cpp/hello-cpp
 *.rugixb
