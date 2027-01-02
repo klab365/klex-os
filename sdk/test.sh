@@ -22,6 +22,8 @@ if klex-sdk rugix-bundler signatures verify hello-go-unsigned.rugixb app-ca.crt 
   echo "FAIL  a bundle without signature is valid" >&2; exit 1
 fi
 [ "$(ls -l "$dir/app-signer.key" | cut -c1-10)" = "-rw-------" ] || { echo "FAIL  others can read the key" >&2; exit 1; }
+klex-sdk sh -euc 'rugix-bundler signatures sign hello-go-unsigned.rugixb /keys/dev-app-signer-INSECURE.crt /keys/dev-app-signer-INSECURE.key ./dev.rugixb
+  rugix-bundler signatures verify dev.rugixb /keys/dev-app-ca-INSECURE.crt' >/dev/null 2>&1 || { echo "FAIL  public dev key" >&2; exit 1; }
 cat > "$dir/docker-compose.yml" <<'YML'
 services:
   web:

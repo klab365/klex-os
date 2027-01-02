@@ -13,6 +13,9 @@ With Docker on Linux, add `--user "$(id -u):$(id -g)"`, else the files belong to
 
 ## 1. Create the keys, once
 
+For devices with a **dev build**, skip this step: they accept the key in `/keys` of this image. It is public,
+everybody can sign with it. Prod builds refuse it and need own keys.
+
 `app-ca.crt` goes to whoever builds the system, as `KLEX_APP_CERT`. Devices then accept apps of this CA.
 Keep `app-ca.key` and `app-signer.key` secret, never commit them.
 
@@ -59,6 +62,12 @@ WantedBy=multi-user.target
 klex-sdk rugix-bundler apps pack binary --app hello-go --service hello-go.service hello-go ./hello-go-unsigned.rugixb
 klex-sdk rugix-bundler signatures sign hello-go-unsigned.rugixb app-signer.crt app-signer.key ./hello-go.rugixb
 klex-sdk rugix-bundler signatures verify hello-go.rugixb app-ca.crt
+```
+
+For a dev build, sign with the public key instead:
+
+```console
+$ klex-sdk rugix-bundler signatures sign hello-go-unsigned.rugixb /keys/dev-app-signer-INSECURE.crt /keys/dev-app-signer-INSECURE.key ./hello-go.rugixb
 ```
 
 `rugix-bundler` needs a directory in the name of the output, so `./hello-go.rugixb` instead of `hello-go.rugixb`.

@@ -43,6 +43,10 @@ def cert_errors(d):
     # Never print the content, it could be a private key by mistake
     if "PRIVATE KEY" in text or text.count("-----BEGIN CERTIFICATE-----") != 1:
         return ["KLEX_APP_CERT must contain exactly one certificate (PEM) and no private key"]
+    if d.getVar("KLEX_BUILD_TYPE") == "prod":
+        with open(d.getVar("KLEX_DEV_APP_CERT")) as f:
+            if f.read().split() == text.split():
+                return ["KLEX_APP_CERT is the public dev certificate, everybody can sign apps for it. Prod builds need an own one"]
     update = d.getVar("KLEX_UPDATE_CERT") or ""
     if os.path.isfile(update):
         with open(update, errors="replace") as f:

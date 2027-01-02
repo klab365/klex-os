@@ -19,4 +19,6 @@ RUN apk add --no-cache openssl skopeo \
  && rugix-bundler --version
 LABEL org.opencontainers.image.source="https://github.com/klab365/klex-os" \
       org.opencontainers.image.description="Pack and sign apps for klex-os"
+# Public key for dev builds of klex-os, prod builds refuse it
+COPY keys /keys
 WORKDIR /src

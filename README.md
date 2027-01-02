@@ -300,6 +300,7 @@ ssh root@<device> rugix-ctrl apps logs hello-go
   example `KLEX_APP_CERT := "${LAYERDIR}/files/app-ca.crt"` in the `layer.conf` of the product. The
   app team can own this CA. It cannot sign updates of the system with it. Several teams can each get
   their own signer certificate from it. Without `KLEX_APP_CERT`, apps are signed with the key for updates.
+- Dev builds accept the public dev key of `klex-sdk` if `KLEX_APP_CERT` is not set. Prod builds refuse it.
 - `--root-cert` is only needed with `KLEX_APP_CERT`. Without the option, `rugix-ctrl` expects the key for
   updates and rejects the app.
 - A changed `KLEX_APP_CERT` needs an update of the system.
