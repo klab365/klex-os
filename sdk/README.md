@@ -3,7 +3,7 @@
 Container image to pack and sign apps for devices with klex-os. App developers need only podman or
 Docker, on macOS, Linux or in CI. No Yocto, no kas, no copy of klex-os.
 
-It contains `rugix-bundler` and `openssl`. Compilers for C and C++ are planned.
+It contains `rugix-bundler`, `openssl` and `skopeo`, no compilers.
 
 ```bash
 alias klex-sdk='podman run --rm -v "$PWD:/src" ghcr.io/klab365/klex-sdk:edge'
@@ -12,6 +12,9 @@ alias klex-sdk='podman run --rm -v "$PWD:/src" ghcr.io/klab365/klex-sdk:edge'
 With Docker on Linux, add `--user "$(id -u):$(id -g)"`, else the files belong to root.
 
 ## 1. Create the keys, once
+
+For devices with a **dev build**, skip this step: they accept the key in `/keys` of this image. It is public,
+everybody can sign with it. Prod builds refuse it and need own keys.
 
 `app-ca.crt` goes to whoever builds the system, as `KLEX_APP_CERT`. Devices then accept apps of this CA.
 Keep `app-ca.key` and `app-signer.key` secret, never commit them.
@@ -61,7 +64,39 @@ klex-sdk rugix-bundler signatures sign hello-go-unsigned.rugixb app-signer.crt a
 klex-sdk rugix-bundler signatures verify hello-go.rugixb app-ca.crt
 ```
 
+For a dev build, sign with the public key instead:
+
+```console
+$ klex-sdk rugix-bundler signatures sign hello-go-unsigned.rugixb /keys/dev-app-signer-INSECURE.crt /keys/dev-app-signer-INSECURE.key ./hello-go.rugixb
+```
+
 `rugix-bundler` needs a directory in the name of the output, so `./hello-go.rugixb` instead of `hello-go.rugixb`.
+
+### Container apps
+
+An app can also be a `docker-compose.yml`, if the system has `docker` in `KLEX_APP_RUNTIMES`. All images are
+part of the bundle, the device needs no registry. Images from a registry are downloaded while packing. Own
+images are passed as file:
+
+```yaml
+services:
+  api:
+    image: my-api
+    x-rugix:
+      image: { source: docker-archive, ref: api.tar }
+    restart: unless-stopped     # else it does not run after a restart of the device
+```
+
+```console
+$ podman build --platform linux/arm64 -t my-api api
+$ podman save --format docker-archive -o api.tar my-api      # Docker: docker save -o api.tar my-api
+$ klex-sdk rugix-bundler apps pack docker-compose --app my-app --platform linux/arm64 docker-compose.yml ./my-app-unsigned.rugixb
+```
+
+- Sign and install it like above. Example with nginx, Python and Postgres: `tests/apps/hello-compose`.
+- Give every service a `healthcheck`. An update is undone if they do not get healthy.
+- Keep data in `${RUGIX_APP_DATA_DIR}` or in a volume. Files next to the compose file need `--include`.
+- Published ports are closed from outside until the product opens them in its firewall.
 
 ## 3. Install
 

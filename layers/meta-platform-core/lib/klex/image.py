@@ -63,6 +63,15 @@ class Slot:
         real = self.resolve(name)
         return run("debugfs", "-R", "cat %s" % real, self.path) if real else None
 
+    def kind(self, name):
+        """directory, regular, symlink ... or None if it does not exist"""
+        found = re.search(r"Type: (\w+)", run("debugfs", "-R", "stat %s" % name, self.path).decode(errors="replace"))
+        return found.group(1) if found else None
+
+    def names(self, directory):
+        lines = run("debugfs", "-R", "ls -p %s" % directory, self.path).decode(errors="replace").splitlines()
+        return [f[5] for f in (line.split("/") for line in lines) if len(f) > 5 and f[5] not in ("", ".", "..")]
+
     def has_kernel(self):
         return b"Image" in run("debugfs", "-R", "ls -p /boot", self.path)
 
@@ -70,6 +79,28 @@ class Slot:
         header = run("dumpe2fs", "-h", self.path).decode(errors="replace")
         value = lambda key: int(re.search(r"^%s:\s+(\d+)" % key, header, re.M).group(1))
         return (value("Block count") - value("Free blocks")) * value("Block size")
+
+
+# Yocto mounts a volatile overlay over them after Rugix has mounted the persistent directories
+VOLATILE = ("/var/lib", "/var/cache", "/var/spool", "/srv")
+
+
+def persist_errors(slot):
+    """Persistent paths (/etc/rugix/state/*.toml) that do not work with a read-only system. Rugix stops
+    at the first one: the confirmed system still starts, but without them, and every update is undone."""
+    import tomllib
+    errors = []
+    for name in sorted(slot.names("/etc/rugix/state")):
+        if not name.endswith(".toml"):
+            continue
+        for entry in tomllib.loads((slot.read("/etc/rugix/state/" + name) or b"").decode()).get("persist", []):
+            path, kind = (entry["directory"], "directory") if "directory" in entry else (entry["file"], "regular")
+            path = "/" + path.strip("/")
+            if any((path + "/").startswith(v + "/") for v in VOLATILE):
+                errors.append("%s in %s is hidden by a volatile overlay, use a directory in /data" % (path, name))
+            elif slot.kind(path) != kind:
+                errors.append("%s in %s does not exist in the image, its recipe has to create it" % (path, name))
+    return errors
 
 
 def newest(pattern):
@@ -243,6 +274,9 @@ def check(d):
                  "/usr/bin/rugix-ctrl", "/usr/libexec/klex-update-check", "/etc/klex/firewall.nft", "/usr/lib/sysctl.d/90-klex.conf", "/etc/rugix/system.toml", "/etc/rugix/bootstrapping.toml", "/etc/rugix/state/klex.toml"):
         result(slot.resolve(name) is not None, "%s in the system" % name)
 
+    errors = persist_errors(slot)
+    result(not errors, "persistent paths can be mounted", "; ".join(errors))
+
     telemetry = d.getVar("KLEX_TELEMETRY_URL")
     if telemetry:
         missing = [n for n in ("/usr/bin/fluent-bit", "/usr/libexec/klex-telemetry", "/etc/klex/telemetry.yaml",
@@ -273,8 +307,10 @@ def check(d):
     prod = d.getVar("KLEX_BUILD_TYPE") == "prod"
     result(bool(d.getVar("KLEX_UPDATE_CERT")), "certificate for updates", d.getVar("KLEX_UPDATE_CERT") or "none", warn=not prod)
     if (d.getVar("KLEX_APP_RUNTIMES") or "").split():
-        result(bool(d.getVar("KLEX_APP_CERT")), "own certificate for apps",
-               d.getVar("KLEX_APP_CERT") or "none, whoever signs apps can sign updates", warn=True)
+        cert = d.getVar("KLEX_APP_CERT")
+        public = cert == d.getVar("KLEX_DEV_APP_CERT")
+        result(bool(cert) and not public, "own certificate for apps", "public dev certificate" if public
+               else cert or "none, whoever signs apps can sign updates", warn=True)
     features = (d.getVar("IMAGE_FEATURES") or "").split()
     is_open = {"empty-root-password", "allow-empty-password", "allow-root-login", "serial-autologin-root"} & set(features)
     result(not is_open, "no console login without a password", ", ".join(sorted(is_open)), warn=not prod)

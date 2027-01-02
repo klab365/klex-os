@@ -4,4 +4,4 @@ LICENSE = "MIT"
 inherit klex-image
 
 # Product packages go here
-IMAGE_INSTALL += ""
+IMAGE_INSTALL += "example-firewall"

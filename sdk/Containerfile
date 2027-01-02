@@ -4,7 +4,7 @@ FROM docker.io/library/alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444
 ARG TARGETARCH
 # Keep the version in sync with PREFERRED_VERSION_rugix-ctrl in klex.conf
 ARG RUGIX_VERSION=1.5.1
-RUN apk add --no-cache openssl \
+RUN apk add --no-cache openssl skopeo \
  && case "$TARGETARCH" in \
       arm64) arch=aarch64; sum=8759c8f0d27667d31b6f7baa6801489c88185cd150a27c93bedbef311420f7e0 ;; \
       amd64) arch=x86_64; sum=a5a4d8b82e24f42ceff4645d7d2b61e59e680b736b6d2bfcc950a81821357d40 ;; \
@@ -19,4 +19,6 @@ RUN apk add --no-cache openssl \
  && rugix-bundler --version
 LABEL org.opencontainers.image.source="https://github.com/klab365/klex-os" \
       org.opencontainers.image.description="Pack and sign apps for klex-os"
+# Public key for dev builds of klex-os, prod builds refuse it
+COPY keys /keys
 WORKDIR /src

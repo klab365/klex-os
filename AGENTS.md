@@ -55,6 +55,7 @@ mise run clean                                 # delete the work volume, asks fi
 | confirmation, update check, persistent paths | `recipes-core/klex-rugix-conf`                       |
 | logs and metrics to a server  | `recipes-core/klex-telemetry`, `recipes-extended/fluentbit`, `lib/klex/telemetry.py` |
 | apps                          | `lib/klex/apps.py` translates `KLEX_APP_RUNTIMES` to `RUGIX_FEATURES` of `meta-rugix`, `KLEX_APP_CERT` in `recipes-core/klex-rugix-conf`, examples in `tests/apps` |
+| Docker                        | `kas/apps-docker.yml`, `dynamic-layers/virtualization-layer`, `recipes-kernel/linux/files/klex-docker.cfg` |
 | image for app developers      | `/sdk`, built by `/.github/workflows/sdk.yml`. `sdk/test.sh` runs the commands of `sdk/README.md` |
 | secrets of a device           | `cli/klexcli/secrets.py`, `recipes-core/klex-secrets`, `secrets_place` in `lib/klex/image.py` |
 | firewall, sysctl, mounts      | `recipes-core/klex-hardening`                                       |
@@ -81,7 +82,8 @@ Base and boards
 
 Security
 - Never print, commit or replace private keys. Only `cli/klexcli/keys.py` creates them. The
-  only committed key is `files/keys/dev-boot-INSECURE.pem`, prod builds refuse it.
+  only committed keys are `files/keys/dev-boot-INSECURE.pem` and `/sdk/keys/dev-app-signer-INSECURE.key`, prod
+  builds refuse them.
 - Private keys from the environment are removed from it at once (`Project.secrets`). Never pass
   them as argument, log them or write them outside of `Keys.temporary`.
 - No answer is never a success: an update is only confirmed if systemd answers.
@@ -137,6 +139,11 @@ Repo
   the update of a binary app if `systemctl start` fails, so apps need `Type=notify`.
 - `rugix-bundler` fails if the output file has no directory, use `./app.rugixb`.
 - The version and checksums of Rugix are in `rugix-binaries.inc`, `klex.conf` and `sdk/Containerfile`.
+- Persistent paths of Rugix need an existing mount point in the image and cannot be in `/var/lib`, `/var/cache`,
+  `/var/spool` or `/srv` (volatile overlay). If Rugix fails at the start, the confirmed slot still starts with
+  only a warning on the console, but every update is undone. The image check finds both.
+- Docker must not create firewall rules (`iptables: false`), `klex-hardening` owns them. Kernel options for it have
+  to be built in, prod kernels refuse modules.
 - Dev and prod builds replace each other in the deploy directory, `klex build` copies them out.
 - The image has no `timeout`, `netstat` or `chrt`, `dd` has no `conv=`, and BusyBox `head` and `tail` need `-n`.
 - Changing the CPUs of the podman machine invalidates the parse cache, the next build can
